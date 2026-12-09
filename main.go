@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -118,7 +117,7 @@ func fileCommand(ctx context.Context, c Config, args []string) error {
 	alg := f.String("algorithm", "sha512", "hash algorithm")
 	saltHex := f.String("salt", "", "32-byte salt in hexadecimal")
 	manifest := f.String("manifest", "manifest.txt", "manifest path")
-	proof := f.String("proof", "", "portable proof metadata")
+	proof := f.String("proof", "", "BlockTSA proof file or proof JSON metadata")
 	tx := f.String("tx", "", "transaction hash")
 	if e := f.Parse(args[2:]); e != nil {
 		return e
@@ -127,15 +126,14 @@ func fileCommand(ctx context.Context, c Config, args []string) error {
 		return errors.New("unexpected argument")
 	}
 	var meta Proof
+	var embedded []byte
 	if *proof != "" {
 		if args[0] != "verify" {
 			return errors.New("proof metadata is for verification")
 		}
-		b, e := readLimited(*proof, 65536)
+		var e error
+		meta, embedded, e = readProof(*proof)
 		if e != nil {
-			return e
-		}
-		if e = json.Unmarshal(b, &meta); e != nil {
 			return e
 		}
 		if meta.HashAlgorithm != "" {
@@ -177,9 +175,12 @@ func fileCommand(ctx context.Context, c Config, args []string) error {
 	if args[0] == "submit" {
 		return fetch(ctx, c, "POST", "/submit/"+external(h), os.Stdout)
 	}
-	data, e := readLimited(*manifest, maxManifest)
-	if e != nil {
-		return e
+	data := embedded
+	if data == nil {
+		data, e = readLimited(*manifest, maxManifest)
+		if e != nil {
+			return e
+		}
 	}
 	d, e := checkManifest(data, h)
 	if e != nil {
@@ -226,7 +227,7 @@ func fileCommand(ctx context.Context, c Config, args []string) error {
 		return e
 	}
 	fmt.Printf("%s • %s • block %d • %s\n", ev.State, external(d), ev.Header.Number, time.Unix(int64(ev.Header.Time), 0).UTC().Format(time.RFC3339))
-	if ev.State != "finalized" {
+	if ev.State != "finalized" && !(embedded != nil && ev.State == "safe") {
 		return errors.New("inclusion verified; finality pending")
 	}
 	return nil

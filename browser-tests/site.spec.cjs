@@ -1,7 +1,9 @@
 const { test, expect } = require("@playwright/test");
 const { createHash } = require("node:crypto");
 const { readFile } = require("node:fs/promises");
-const { unzipSync } = require("fflate");
+const { gunzipSync, gzipSync } = require("node:zlib");
+const { execFileSync } = require("node:child_process");
+const { writeFile } = require("node:fs/promises");
 test("responsive pages and themes", async ({ page }, info) => {
   for (const [name, width, height] of [
     ["desktop", 1360, 900],
@@ -42,9 +44,9 @@ test("responsive pages and themes", async ({ page }, info) => {
     ).toBeVisible();
   }
 });
-test("salted document to independent finalized ZIP verification", async ({
+test("salted proof file verifies text, file and hash independently", async ({
   page,
-}) => {
+}, info) => {
   const explorerPage = await page.context().newPage();
   await explorerPage.goto("/explorer");
   await expect(explorerPage.getByText("No retained manifests.")).toBeVisible();
@@ -59,19 +61,26 @@ test("salted document to independent finalized ZIP verification", async ({
   await page.getByText("Hashing options", { exact: true }).click();
   await page.getByLabel("Private salted hash").check();
   await page.getByRole("button", { name: "Create timestamp" }).click();
-  const btn = page.getByRole("button", { name: "Download proof ZIP" });
+  const btn = page.getByRole("button", { name: "Download proof file" });
   await expect(btn).toBeVisible({ timeout: 135000 });
   const download = page.waitForEvent("download");
   await btn.click();
   const dl = await download;
   const file = await dl.path();
-  const zip = unzipSync(await readFile(file));
-  expect(Object.keys(zip).sort()).toEqual([
-    "README.txt",
-    "manifest.txt",
-    "proof.json",
-  ]);
-  const p = JSON.parse(Buffer.from(zip["proof.json"]).toString());
+  expect(dl.suggestedFilename()).toMatch(/\.proof$/);
+  const bytes = await readFile(file);
+  const lines = bytes.toString().trimEnd().split("\n");
+  expect(lines.shift()).toBe("--- BEGIN BLOCKTSA PROOF ---");
+  expect(lines.pop()).toBe("--- END BLOCKTSA PROOF ---");
+  expect(lines.slice(0,-1).every(line => line.length === 80)).toBe(true);
+  expect(lines.at(-1).length).toBeLessThanOrEqual(80);
+  const p = JSON.parse(gunzipSync(Buffer.from(lines.join(""), "base64")));
+  expect(p.sha512sum).toBe(createHash("sha512").update(p.manifest).digest("hex"));
+  expect(p.chain).toBe("local");
+  expect(p.chainId).toBe(1337);
+  expect(p.contract).toMatch(/^0x[0-9a-f]{40}$/i);
+  expect(p.salt).toMatch(/^[0-9a-f]{64}$/);
+  expect(p.hashing).toBe("blocktsa-salted-v1");
   const hash = createHash("sha512")
     .update(Buffer.from("BlockTSA:salted:v1\0"))
     .update(Buffer.from(p.salt, "hex"))
@@ -82,10 +91,10 @@ test("salted document to independent finalized ZIP verification", async ({
   ]);
   expect(p.documentHash).toBe("0x" + hash);
   const card = explorerPage.locator("#list article").first();
-  await expect(card.locator(".status")).toHaveText("finalized");
+  await expect(card.locator(".status")).toHaveText("finalized", {timeout: 60000});
   await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
   await explorerPage.bringToFront();
-  for (const [label, value] of [["SHA-512 hash", p.digest], ["transaction ID", p.transaction]]) {
+  for (const [label, value] of [["SHA-512 hash", "0x"+p.sha512sum], ["transaction ID", p.transaction]]) {
     const short = "0x" + value.slice(2, 8).toUpperCase() + "..." + value.slice(-6).toUpperCase();
     await expect(card.getByText(short, {exact: true})).toBeVisible();
     const button = card.getByRole("button", {name: "Copy full " + label});
@@ -98,7 +107,7 @@ test("salted document to independent finalized ZIP verification", async ({
   await page.goto("/verify");
   await page.getByRole("button", { name: "Text", exact: true }).click();
   await page.getByLabel("Original text").fill("browser proof vector");
-  await page.getByLabel("Proof ZIP or manifest").setInputFiles(file);
+  await page.getByLabel("Proof file", {exact:true}).setInputFiles(file);
   await expect(page.getByRole("status")).toContainText("loaded");
   await page.locator("summary").click();
   await page.getByLabel("RPC endpoint").fill("http://127.0.0.1:18932");
@@ -108,6 +117,40 @@ test("salted document to independent finalized ZIP verification", async ({
   await page.getByLabel("Original text").fill("changed");
   await page.getByRole("button", { name: "Verify proof" }).click();
   await expect(page.getByRole("status")).toContainText("absent");
+  await page.getByRole("button", {name:"File",exact:true}).click();
+  await page.getByLabel("Original document").setInputFiles({name:"original.txt",mimeType:"text/plain",buffer:Buffer.from("browser proof vector")});
+  await page.getByRole("button", {name:"Verify proof"}).click();
+  await expect(page.getByRole("status")).toContainText("Finalized");
+  await page.getByRole("button", {name:"Hash",exact:true}).click();
+  const field = page.getByLabel("Document hash");
+  await expect(field).toHaveValue(p.documentHash);
+  await field.fill("0x"+"01".repeat(32));
+  const upload = {name:"saved.proof",mimeType:"text/plain",buffer:bytes};
+  await page.getByLabel("Proof file",{exact:true}).setInputFiles(upload);
+  await expect(page.getByRole("status")).toContainText("loaded");
+  await expect(field).toHaveValue("0x"+"01".repeat(32));
+  await field.fill("");
+  await page.getByLabel("Proof file",{exact:true}).setInputFiles(upload);
+  await expect(field).toHaveValue(p.documentHash);
+  // A safe receipt is usable before the finalized head reaches it.
+  await page.route("http://127.0.0.1:18932", async route => {
+    const call=route.request().postDataJSON();
+    if(call.method==="eth_getBlockByNumber" && call.params[0]==="finalized")
+      return route.fulfill({json:{jsonrpc:"2.0",id:call.id,result:{number:"0x0"}}});
+    return route.continue();
+  });
+  await page.getByRole("button", {name:"Verify proof"}).click();
+  await expect(page.getByRole("status")).toContainText("Safe · blockchain time");
+  const bad={...p,sha512sum:"0".repeat(128)};
+  const wrapped=gzipSync(JSON.stringify(bad)).toString("base64").match(/.{1,80}/g);
+  await page.getByLabel("Proof file",{exact:true}).setInputFiles({...upload,buffer:Buffer.from(["--- BEGIN BLOCKTSA PROOF ---",...wrapped,"--- END BLOCKTSA PROOF ---",""].join("\n"))});
+  await expect(page.getByRole("status")).toContainText("checksum mismatch");
+  await expect(page.getByRole("button",{name:"Verify proof"})).toBeDisabled();
+  const original=info.outputPath("original.txt");
+  await writeFile(original,"browser proof vector");
+  const cli=execFileSync("go",["run",".","verify",original,"--proof",file,"--chain","local","--chain-id","1337","--contract",p.contract,"--rpc","http://127.0.0.1:18932"],{encoding:"utf8"});
+  expect(cli).toContain("finalized");
+
 });
 test("bounded large-file hashing agrees with Node SHA-256", async ({
   page,
@@ -135,7 +178,7 @@ test("documentation guides render without JavaScript", async ({ browser }, info)
   const page = await browser.newPage({ javaScriptEnabled: false, viewport: { width: 390, height: 844 } });
   await page.goto("http://127.0.0.1:18931/documentation");
   const guides = await page.locator("main article a").evaluateAll(links => links.map(link => [link.href, link.textContent]));
-  expect(guides).toHaveLength(7);
+  expect(guides).toHaveLength(8);
   for (const [url, title] of guides) {
     const response = await page.goto(url);
     expect(response.headers()["content-type"]).toMatch(/^text\/html/);
@@ -184,7 +227,7 @@ test("an open statistics page receives a submission and reconnects", async ({ pa
 });
 
 test("statistics and retained manifest cards work with JavaScript disabled", async ({ browser }, info) => {
-  const context = await browser.newContext({javaScriptEnabled: false});
+  const context = await browser.newContext({javaScriptEnabled: false, extraHTTPHeaders: {"X-Forwarded-For": "192.0.2.7"}});
   const page = await context.newPage();
   const events = [];
   page.on("request", r => { if (new URL(r.url()).pathname.endsWith("/events")) events.push(r.url()); });
@@ -213,4 +256,39 @@ test("statistics and retained manifest cards work with JavaScript disabled", asy
   }
   expect(events).toEqual([]);
   await context.close();
+});
+
+test("timestamp counts down through inclusion and unlocks the proof at safe", async ({page}) => {
+  const h="0x"+"12".repeat(32), manifest=h.slice(2)+"\n";
+  const digest="0x"+createHash("sha512").update(manifest).digest("hex");
+  const t=new Date("2026-01-01T00:00:25Z");
+  const record={id:1,network:"base",chainId:8453,contract:"0x"+"ab".repeat(20),transaction:"0x"+"cd".repeat(32),digest,blockHash:"0x"+"ef".repeat(32),blockNumber:4,logIndex:0,timestamp:t.toISOString(),finalized:false};
+  await page.clock.install({time:t});
+  const reply=(route,obj)=>route.fulfill({headers:{"Content-Type":"application/json","Date":t.toUTCString()},body:JSON.stringify(obj)});
+  await page.route("**/stats",route=>reply(route,{anchoring:"active"}));
+  await page.route("**/submit/*",route=>reply(route,{status:"pending",manifests:[],nextBatchAt:"2026-01-01T00:01:00Z"}));
+  let status="included";
+  await page.route("**/status?kind=document",route=>reply(route,{status,manifests:[{...record,status}]}));
+  await page.route("**/manifest?kind=manifest",route=>route.fulfill({body:manifest}));
+  await page.goto("/");
+  await page.getByRole("button",{name:"Hash",exact:true}).click();
+  await page.getByLabel("Document hash").fill(h);
+  await page.getByRole("button",{name:"Create timestamp"}).click();
+  await expect(page.getByRole("timer")).toContainText("Minute closes in 0:");
+  await expect(page.getByRole("button",{name:"Download proof file"})).toHaveCount(0);
+  await page.clock.fastForward(12010);
+  await expect(page.getByRole("timer")).toContainText("Next confirmation check in");
+  await expect(page.getByRole("button",{name:"Download proof file"})).toHaveCount(0);
+  status="safe";
+  await page.clock.fastForward(12010);
+  const proof=page.getByRole("button",{name:"Download proof file"});
+  await expect(proof).toBeVisible();
+  await expect(page.getByRole("timer")).toBeHidden();
+  const downloaded=page.waitForEvent("download");
+  await proof.click();
+  const body=(await readFile(await (await downloaded).path(),"utf8")).trim().split("\n").slice(1,-1).join("");
+  const p=JSON.parse(gunzipSync(Buffer.from(body,"base64")));
+  expect(p.documentHash).toBe(h);
+  expect(p.salt).toBeUndefined();
+  expect(p.hashAlgorithm).toBe("sha256");
 });

@@ -14,7 +14,7 @@ CGO_ENABLED=0 go build -trimpath -o blocktsa .
 ./blocktsa submit document.pdf
 ./blocktsa status 0xHASH
 ./blocktsa download 0xHASH > manifest.txt
-./blocktsa verify document.pdf --manifest manifest.txt --proof proof.json \
+./blocktsa verify document.pdf --proof saved.proof \
   --rpc "$RPC" --chain-id "$CHAIN_ID" --contract "$CONTRACT"
 ```
 
@@ -24,7 +24,7 @@ The submit client defaults to SHA-512 and the public service URL. Use `--service
 
 - UTC minute windows include their start and exclude their end. Empty minutes generate no bytes, digest, outbox work or blockchain transaction. Restarts collate each missed nonempty minute independently.
 - One new SHA-256 or SHA-512 per distinct IP per UTC minute by default. Pending and 48-hour duplicate submissions reuse the existing record. A separate shared ceiling admits 15 API requests per IP per UTC minute.
-- Document bytes and salts stay on the client. A local ZIP can include the salt and chain metadata. Unsalted hashes of predictable data can be guessed.
+- Document bytes and salts stay on the client. The downloaded proof file contains chain metadata and any private salt. Unsalted hashes of predictable data can be guessed.
 - Acknowledged submissions, manifests, signed transactions and retry state survive restarts. Completed manifests expire 30 days after observed finality by default.
 - Any account may submit the same commitment. Verification checks the expected contract and chain, inclusion, block time and finality.
 
@@ -50,7 +50,7 @@ For persistent service operation, create an encrypted wallet, configure the fund
 
 ## Reference
 
-- [Protocol and portable archive](PROTOCOL.md)
+- [Manifest protocol](PROTOCOL.md) and [proof file format](docs/proof-file.md)
 - [API examples](docs/api.md) and [OpenAPI](docs/openapi.json)
 - [Architecture and recovery](docs/architecture.md)
 - [Operator guide](docs/operations.md)

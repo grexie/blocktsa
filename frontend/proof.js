@@ -1,5 +1,5 @@
 import { sha256, sha512 } from "@noble/hashes/sha2.js";
-import { zipSync, unzipSync, strToU8, strFromU8 } from "fflate";
+import { gzipSync, strToU8, strFromU8 } from "fflate";
 import { keccak_256 } from "@noble/hashes/sha3.js";
 import runtime from "../contract/runtime.hex";
 export const hex = (b) =>
@@ -63,44 +63,125 @@ export function membership(bytes, hash) {
   }
   if (!found) throw Error("The document hash is absent from the manifest.");
 }
-export function makeBundle(manifest, proof) {
-  return zipSync(
-    {
-      "manifest.txt": manifest,
-      "proof.json": strToU8(JSON.stringify(proof, null, 2)),
-      "README.txt": strToU8(
-        "BlockTSA v1. Keep this bundle and the original document. Hash the exact manifest bytes with SHA-512 and compare both halves with the indexed Timestamp event. Check exact-line document membership. Proof metadata contains the network and transaction. A salt, when present, is private. See PROTOCOL.md in the open-source distribution.\n",
-      ),
-    },
-    { level: 0 },
-  );
-}
-export async function openBundle(f) {
-  if (!f || f.size > 1500000)
-    throw Error("Select a v1 proof ZIP under 1.5 MB.");
-  const seen = new Set();
-  const files = unzipSync(new Uint8Array(await f.arrayBuffer()), {
-    filter: (entry) => {
-      if (
-        !["manifest.txt", "proof.json", "README.txt"].includes(entry.name) ||
-        seen.has(entry.name) ||
-        entry.compression !== 0 ||
-        entry.size !== entry.originalSize ||
-        entry.size > (entry.name === "manifest.txt" ? 1290000 : 65536)
-      )
-        throw Error("Invalid v1 proof archive.");
-      seen.add(entry.name);
-      return true;
-    },
-  });
-  if (seen.size !== 3) throw Error("Incomplete v1 proof archive.");
-  return {
-    manifest: files["manifest.txt"],
-    proof: JSON.parse(strFromU8(files["proof.json"])),
+const begin = "--- BEGIN BLOCKTSA PROOF ---";
+const end = "--- END BLOCKTSA PROOF ---";
+export const maxProofSize = 2000000;
+const maxPayloadSize = 1400000;
+
+export function makeProofFile(manifest, m) {
+  const payload = {
+    version: 1,
+    manifest: strFromU8(manifest),
+    sha512sum: m.digest.slice(2),
+    documentHash: m.documentHash,
+    hashAlgorithm: m.hashAlgorithm,
+    transaction: m.transaction,
+    contract: m.contract,
+    chain: m.network,
+    chainId: m.chainId,
+    blockNumber: m.blockNumber,
+    blockHash: m.blockHash,
+    logIndex: m.logIndex,
+    timestamp: m.timestamp,
+    ...(m.salt ? { hashing: m.hashing, salt: m.salt } : {}),
   };
+  const compressed = gzipSync(strToU8(JSON.stringify(payload)), { mtime: 0 });
+  let binary = "";
+  for (let i = 0; i < compressed.length; i += 8192)
+    binary += String.fromCharCode(...compressed.subarray(i, i + 8192));
+  return [begin, ...btoa(binary).match(/.{1,80}/g), end, ""].join("\n");
 }
+
+async function unpackProofFile(file) {
+  const lines = (await file.text()).replace(/\r\n/g, "\n").split("\n");
+  if (lines.at(-1) === "") lines.pop();
+  if (
+    lines.shift() !== begin ||
+    lines.pop() !== end ||
+    !lines.length ||
+    lines.some((line, i) =>
+      i + 1 < lines.length
+        ? !/^[A-Za-z0-9+/]{80}$/.test(line)
+        : !/^[A-Za-z0-9+/]{1,80}={0,2}$/.test(line) ||
+          line.length > 80 ||
+          line.length % 4 !== 0,
+    )
+  )
+    throw Error("Invalid BlockTSA proof framing or base64.");
+  const encoded = lines.join("");
+  const binary = atob(encoded);
+  if (btoa(binary) !== encoded) throw Error("Invalid proof base64.");
+  const compressed = Uint8Array.from(binary, (c) => c.charCodeAt(0));
+  const reader = new Blob([compressed])
+    .stream()
+    .pipeThrough(new DecompressionStream("gzip"))
+    .getReader();
+  const chunks = [];
+  let size = 0;
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    size += value.length;
+    if (size > maxPayloadSize) {
+      await reader.cancel();
+      throw Error("Proof payload exceeds the size limit.");
+    }
+    chunks.push(value);
+  }
+  const p = JSON.parse(
+    new TextDecoder("utf-8", { fatal: true }).decode(
+      await new Blob(chunks).arrayBuffer(),
+    ),
+  );
+  if (
+    p?.version !== 1 ||
+    typeof p.manifest !== "string" ||
+    !/^[0-9a-f]{128}$/.test(p.sha512sum) ||
+    p.documentHash !== normalize(p.documentHash) ||
+    p.hashAlgorithm !== alg(p.documentHash) ||
+    typeof p.chain !== "string" ||
+    !p.chain.trim() ||
+    !Number.isSafeInteger(p.chainId) ||
+    p.chainId < 1 ||
+    !/^0x[0-9a-f]{40}$/i.test(p.contract) ||
+    !/^0x[0-9a-f]{64}$/i.test(p.transaction) ||
+    !/^0x[0-9a-f]{64}$/i.test(p.blockHash) ||
+    !Number.isSafeInteger(p.blockNumber) ||
+    p.blockNumber < 0 ||
+    !Number.isSafeInteger(p.logIndex) ||
+    p.logIndex < 0 ||
+    !Number.isFinite(Date.parse(p.timestamp)) ||
+    ((p.salt !== undefined || p.hashing !== undefined) &&
+      (!/^[0-9a-f]{64}$/.test(p.salt) || p.hashing !== "blocktsa-salted-v1"))
+  )
+    throw Error("Invalid BlockTSA proof metadata.");
+  const manifest = strToU8(p.manifest);
+  membership(manifest, p.documentHash);
+  const digest = await hashSource(new Blob([manifest]), "sha512");
+  if (digest !== "0x" + p.sha512sum)
+    throw Error("Manifest SHA-512 checksum mismatch.");
+  return { manifest, proof: { ...p, digest }, armored: true };
+}
+
+export async function readProofInput(file) {
+  if (file.size > maxProofSize) throw Error("Select a proof file under 2 MB.");
+  const prefix = await file.slice(0, begin.length).text();
+  if (prefix.startsWith("PK"))
+    throw Error("Choose an armored BlockTSA .proof file.");
+  if (prefix.startsWith("-") || file.name.toLowerCase().endsWith(".proof"))
+    return unpackProofFile(file);
+  if (file.size > 1290000) throw Error("Manifest exceeds the size limit.");
+  return { manifest: new Uint8Array(await file.arrayBuffer()) };
+}
+
 const topic = "0x" + hex(keccak_256(strToU8("Timestamp(bytes32,bytes32)")));
-export async function chainVerify(endpoint, p, digest, step) {
+export async function chainVerify(
+  endpoint,
+  p,
+  digest,
+  step,
+  allowSafe = false,
+) {
   const url = new URL(endpoint);
   if (
     url.protocol !== "https:" &&
@@ -170,16 +251,30 @@ export async function chainVerify(endpoint, p, digest, step) {
     (p.logIndex != null && BigInt(p.logIndex) !== BigInt(l.logIndex)) ||
     (p.timestamp && Date.parse(p.timestamp) !== stamp.getTime())
   )
-    throw Error("Bundle metadata differs from blockchain evidence.");
+    throw Error("Proof metadata differs from blockchain evidence.");
   step(4, stamp.toISOString());
-  const final = await rpc("eth_getBlockByNumber", ["finalized", false]);
-  if (BigInt(final.number) < BigInt(block.number))
-    throw Error("Included at " + stamp.toISOString() + ". Finality pending.");
+  let state = "Finalized";
+  let final;
+  try {
+    final = await rpc("eth_getBlockByNumber", ["finalized", false]);
+  } catch (error) {
+    if (!allowSafe) throw error;
+  }
+  if (!final || BigInt(final.number) < BigInt(block.number)) {
+    if (!allowSafe)
+      throw Error("Included at " + stamp.toISOString() + ". Finality pending.");
+    const safe = await rpc("eth_getBlockByNumber", ["safe", false]);
+    if (BigInt(safe.number) < BigInt(block.number))
+      throw Error(
+        "Transaction included. Waiting for the block to become safe.",
+      );
+    state = "Safe";
+  }
   if (
     (await rpc("eth_getBlockByNumber", [r.blockNumber, false])).hash !==
     block.hash
   )
     throw Error("Canonical block changed.");
   step(5);
-  return stamp.toISOString();
+  return { time: stamp.toISOString(), state };
 }

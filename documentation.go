@@ -50,6 +50,7 @@ func sendPage(w http.ResponseWriter, body []byte) {
 func documentationPages() map[string][]byte {
 	pages := []guide{
 		{Name: "Manifest protocol", URL: "/protocol", Description: "How a document hash becomes a manifest and a verifiable blockchain record.", Source: "PROTOCOL.md", Raw: "/PROTOCOL.md", RawLabel: "View Markdown source"},
+		{Name: "Proof file format", URL: "/docs/proof-file", Description: "Decode a portable proof and check its document, manifest and chain evidence.", Source: "docs/proof-file.md"},
 		{Name: "API and client examples", URL: "/docs/api", Description: "Submit a hash and retrieve a proof with curl, Go, Python or JavaScript.", Source: "docs/api.md"},
 		{Name: "Self-hosting", URL: "/docs/operations", Description: "Run the service, configure a wallet and back up your database.", Source: "docs/operations.md"},
 		{Name: "Architecture", URL: "/docs/architecture", Description: "How BlockTSA stores submissions, recovers transactions and checks finality.", Source: "docs/architecture.md"},

@@ -62,6 +62,8 @@ func TestBrowserService(t *testing.T) {
 	c.DayFee = 1e17
 	c.MonthFee = 1e18
 	c.PerIP = 100
+	// Separate simulated browser clients while exercising the normal request ceiling.
+	c.Proxy = "127.0.0.1/32"
 	ch := Chain{cfg: c, key: k, address: a}
 	addr, e := ch.deploy(ctx)
 	must(t, e)

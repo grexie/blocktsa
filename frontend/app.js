@@ -6,8 +6,8 @@ import {
   normalize,
   hashSource,
   membership,
-  makeBundle,
-  openBundle,
+  makeProofFile,
+  readProofInput,
   chainVerify,
 } from "./proof.js";
 const $ = (s) => document.querySelector(s),
@@ -23,8 +23,11 @@ const escapeText = (v) =>
         c
       ],
   );
+let serverOffsetMs = 0;
 async function api(url, options) {
   const res = await fetch(url, options);
+  const serverDate = Date.parse(res.headers.get("Date"));
+  if (Number.isFinite(serverDate)) serverOffsetMs = serverDate - Date.now();
   if (!res.ok) {
     const m = await res.json().catch(() => ({}));
     throw Error(m.error || "HTTP " + res.status);
@@ -87,6 +90,7 @@ let mode = "file",
   chosen;
 function installSource(onMode = () => {}) {
   function select(m) {
+    if (m === mode && $("#source").hasChildNodes()) return;
     mode = m;
     chosen = null;
     for (const b of document.querySelectorAll("[data-mode]"))
@@ -137,9 +141,9 @@ async function timestamp() {
   main.innerHTML =
     '<section class="heading"><h1>Timestamp a document</h1><p>Get a proof you can keep and verify yourself. Start with a file, some text, or a hash you already have.</p></section><p id="serviceNotice" class="notice hint" hidden></p><section class="card tool" aria-label="Create a timestamp">' +
     sourceUI() +
-    '<details class="settings" id="options"><summary>Hashing options</summary><div class="options"><label class="field">Algorithm ' +
+    '<details class="settings" id="options"><summary>Hashing options</summary><div class="options" id="hashOptions"><label class="field">Algorithm ' +
     algorithms +
-    '</label><label class="check"><input type="checkbox" id="private"> Private salted hash</label></div><p class="hint">A random salt makes predictable documents harder to guess.</p></details><p class="note" id="warning" hidden>Save your salt. You need it to verify this document.</p><div class="actionbar"><span class="privacy"><svg aria-hidden="true" width="14" height="16" viewBox="0 0 16 18" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3" y="7" width="10" height="8" rx="2"/><path d="M5 7V5a3 3 0 0 1 6 0v2"/></svg>Only the hash leaves your device.</span><button class="primary" id="submit">Create timestamp</button></div><div class="result" id="result" role="status"></div><div class="actions" id="links"></div></section><section class="terminal"><div class="terminal-head"><h2>From the terminal</h2><select id="syntax" aria-label="Command format"><option>CLI</option><option>curl</option></select></div><div class="command"><code id="snippet"></code><button class="copy" id="copy">Copy</button></div><div class="terminal-links"><a href="/documentation">Developer docs</a><a href="/docs/agent-skill">Agent skill</a></div></section>';
+    '</label><label class="check"><input type="checkbox" id="private"> Private salted hash</label></div><label class="field" id="existingSalt" hidden>Private salt for this hash (optional)<input id="providedSalt" spellcheck="false" placeholder="64 hex digits"></label><p class="hint">A salted proof includes the salt. Anyone you share it with can use it to check the original document.</p></details><p class="note" id="warning" hidden>Save your salt. You need it to verify this document.</p><div class="actionbar"><span class="privacy"><svg aria-hidden="true" width="14" height="16" viewBox="0 0 16 18" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3" y="7" width="10" height="8" rx="2"/><path d="M5 7V5a3 3 0 0 1 6 0v2"/></svg>Only the hash leaves your device.</span><button class="primary" id="submit">Create timestamp</button></div><div class="result" id="result" role="status"></div><p id="countdown" class="wait-clock" role="timer" aria-live="off" hidden></p><div class="actions" id="links"></div></section><section class="terminal"><div class="terminal-head"><h2>From the terminal</h2><select id="syntax" aria-label="Command format"><option>CLI</option><option>curl</option></select></div><div class="command"><code id="snippet"></code><button class="copy" id="copy">Copy</button></div><div class="terminal-links"><a href="/documentation">Developer docs</a><a href="/docs/agent-skill">Agent skill</a></div></section>';
   const snippet = $("#snippet");
   function command() {
     snippet.textContent =
@@ -180,15 +184,39 @@ async function timestamp() {
     })
     .catch(() => {});
   installSource((m) => {
-    $("#options").hidden = m === "hash";
+    $("#hashOptions").hidden = m === "hash";
+    $("#existingSalt").hidden = m !== "hash";
     $("#warning").hidden = m === "hash" || !$("#private").checked;
   });
   $("#private").onchange = () =>
     ($("#warning").hidden = !$("#private").checked);
   let timer,
+    ticker,
     generation = 0;
+  const clock = $("#countdown");
+  function stopClock() {
+    clearInterval(ticker);
+    clock.hidden = true;
+  }
+  function countTo(label, deadline) {
+    stopClock();
+    const update = () => {
+      const remaining = Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
+      const text =
+        label +
+        " " +
+        Math.floor(remaining / 60) +
+        ":" +
+        String(remaining % 60).padStart(2, "0");
+      if (clock.textContent !== text) clock.textContent = text;
+    };
+    update();
+    clock.hidden = false;
+    ticker = setInterval(update, 250);
+  }
   $("#submit").onclick = async () => {
     clearTimeout(timer);
+    stopClock();
     const gen = ++generation;
     $("#links").replaceChildren();
     const out = $("#result"),
@@ -197,7 +225,12 @@ async function timestamp() {
     let salt = null;
     try {
       const a = $("#algorithm").value;
-      if (mode !== "hash" && $("#private").checked)
+      if (mode === "hash" && $("#providedSalt").value.trim()) {
+        const supplied = $("#providedSalt").value.trim();
+        if (!/^[a-f0-9]{64}$/i.test(supplied))
+          throw Error("Enter the original 32-byte salt as 64 hex digits.");
+        salt = raw(supplied);
+      } else if (mode !== "hash" && $("#private").checked)
         salt = crypto.getRandomValues(new Uint8Array(32));
       out.textContent = "Calculating hash…";
       const h = await selectedHash(a, salt);
@@ -227,9 +260,10 @@ async function timestamp() {
             pending: "Received. Waiting for the minute to close.",
             batched: "Batched. Waiting for the blockchain transaction.",
             broadcast: "Transaction sent. Waiting for inclusion.",
-            included: "Included in a block. Waiting for finality.",
-            safe: "Safe on-chain. Waiting for finality.",
-            finalized: "Finalized. Your proof is ready to download.",
+            included:
+              "Included in a block. Waiting for the block to become safe.",
+            safe: "Safe on-chain. Your proof file is ready to download.",
+            finalized: "Finalized. Your proof file is ready to download.",
             retrying: "Queued for another anchoring attempt.",
           }[st.status] || st.status) + " ";
         if (h.length === 130)
@@ -243,7 +277,8 @@ async function timestamp() {
             identifier(m.transaction, "transaction ID", explorer(m)),
           );
         }
-        if (m?.finalized) {
+        if (m && (m.status === "safe" || m.finalized)) {
+          stopClock();
           const proof = {
             ...m,
             documentHash: h,
@@ -252,11 +287,11 @@ async function timestamp() {
           };
           const link = document.createElement("a");
           link.textContent = "Manifest";
-          link.href = "/" + normalize(m.digest) + "/manifest";
+          link.href = "/" + normalize(m.digest) + "/manifest?kind=manifest";
           link.className = "actionlink";
           const bundle = document.createElement("button");
           bundle.className = "primary";
-          bundle.textContent = "Download proof ZIP";
+          bundle.textContent = "Download proof file";
           bundle.onclick = async () => {
             try {
               const data = new Uint8Array(
@@ -266,9 +301,9 @@ async function timestamp() {
               if ((await hashSource(new Blob([data]), "sha512")) !== m.digest)
                 throw Error("Manifest digest mismatch.");
               download(
-                "blocktsa-proof.zip",
-                makeBundle(data, proof),
-                "application/zip",
+                "blocktsa-" + h.slice(2, 14) + ".proof",
+                makeProofFile(data, proof),
+                "text/plain;charset=utf-8",
               );
             } catch (e) {
               out.textContent = e.message;
@@ -277,18 +312,27 @@ async function timestamp() {
           $("#links").append(link, bundle);
           return;
         }
-        timer = setTimeout(async () => {
+        const boundary = Date.parse(st.nextBatchAt) - serverOffsetMs;
+        const toBoundary = boundary - Date.now();
+        const batching = st.status === "pending" && toBoundary > 0;
+        const delay = batching ? Math.min(12000, toBoundary + 750) : 12000;
+        if (batching) countTo("Minute closes in", boundary);
+        else countTo("Next confirmation check in", Date.now() + delay);
+        const poll = async () => {
+          if (gen !== generation) return;
           try {
-            await show(
-              await (await api("/" + h + "/status?kind=document")).json(),
-            );
+            const fresh = await (
+              await api("/" + h + "/status?kind=document")
+            ).json();
+            await show(fresh);
           } catch (e) {
-            if (gen === generation) {
-              out.textContent = e.message + " · Checking again.";
-              timer = setTimeout(() => show(st), 8000);
-            }
+            if (gen !== generation) return;
+            out.textContent = e.message + " · Checking again.";
+            countTo("Retry in", Date.now() + 12000);
+            timer = setTimeout(poll, 12000);
           }
-        }, 12000);
+        };
+        timer = setTimeout(poll, delay);
       }
       await show(status);
     } catch (e) {
@@ -300,73 +344,108 @@ async function timestamp() {
 }
 async function verify() {
   main.innerHTML =
-    '<h1 class="page">Verify a proof.</h1><p class="intro">Check your document, manifest and blockchain record independently.</p><div class="work"><section class="card"><h2>Original document</h2>' +
+    '<h1 class="page">Verify a proof.</h1><p class="intro">Choose a file, text, or hash and open its BlockTSA proof file.</p><div class="work"><section class="card"><h2>Original document</h2>' +
     sourceUI() +
     '<label class="field">Hash algorithm' +
     algorithms +
-    '</label><label class="field">Proof ZIP or manifest<input type="file" id="proofFile"></label><details id="settings"><summary>Blockchain and hashing settings</summary><label class="field">RPC endpoint<input type="url" id="rpc" value="https://mainnet.base.org"></label><label class="field">Chain ID<input type="text" id="chain" value="8453"></label><label class="field">Contract address<input type="text" id="address" placeholder="0x…"></label><label class="field">Transaction hash<input type="text" id="transaction" placeholder="0x…"></label><label class="field">Private salt (hex, if used)<input type="text" id="salt"></label></details><button class="primary" id="check">Verify proof →</button><div class="result" id="result" role="status"></div></section><aside class="aside"><h2>Verification steps</h2><ol class="steps">' +
+    '</label><label class="field">Proof file<input type="file" id="proofFile"></label><p class="hint"><a href="/docs/proof-file">Proof file format</a></p><details id="settings"><summary>Blockchain and hashing settings</summary><label class="field">RPC endpoint<input type="url" id="rpc" value="https://mainnet.base.org"></label><label class="field">Chain ID<input type="text" id="chain" value="8453"></label><label class="field">Contract address<input type="text" id="address" placeholder="0x…"></label><label class="field">Transaction hash<input type="text" id="transaction" placeholder="0x…"></label><label class="field">Private salt (hex, if used)<input type="text" id="salt"></label></details><button class="primary" id="check">Verify proof →</button><div class="result" id="result" role="status"></div></section><aside class="aside"><h2>Verification steps</h2><ol class="steps">' +
     [
       "Document hash calculated",
       "Hash found in manifest",
       "Manifest SHA-512 calculated",
       "Blockchain commitment matches",
       "Transaction inclusion verified",
-      "Blockchain finality verified",
+      "Blockchain confirmation checked",
     ]
       .map((x) => "<li>" + x + "</li>")
       .join("") +
     '</ol><div class="fact"><h3>What the evidence establishes</h3><p>A matching finalized commitment supports existence by the block timestamp. Authorship, accuracy and the truth of a document require separate evidence.</p></div></aside></div>';
-  installSource();
-  let loaded;
-  $("#proofFile").onchange = async () => {
+  let loaded,
+    loadError,
+    hashDraft = "";
+  function fillHash() {
+    const field = $("#hash");
+    if (field && !field.value.trim() && loaded?.proof)
+      field.value = loaded.proof.documentHash;
+  }
+  installSource((m) => {
+    if (m !== "hash") return;
+    const field = $("#hash");
+    field.value = hashDraft;
+    fillHash();
+    field.oninput = () => {
+      hashDraft = field.value;
+    };
+  });
+  const input = $("#proofFile");
+  input.onchange = async () => {
     loaded = null;
-    const f = $("#proofFile").files[0];
-    if (!f) return;
+    loadError = null;
+    $("#result").textContent = "";
+    for (const step of document.querySelectorAll(".steps li"))
+      step.classList.remove("passed");
+    const file = input.files[0];
+    $("#check").disabled = !!file;
+    if (!file) return;
     try {
-      const sig = new Uint8Array(await f.slice(0, 2).arrayBuffer());
-      if (sig[0] === 80 && sig[1] === 75) {
-        loaded = await openBundle(f);
-        const p = loaded.proof;
+      const parsed = await readProofInput(file);
+      if (input.files[0] !== file) return;
+      loaded = parsed;
+      const p = loaded.proof;
+      if (p) {
         $("#chain").value = p.chainId;
         $("#address").value = p.contract;
         $("#transaction").value = p.transaction;
         $("#algorithm").value = p.hashAlgorithm;
         $("#salt").value = p.salt || "";
-        if (p.chainId === 84532) $("#rpc").value = "https://sepolia.base.org";
-        $("#result").textContent = "Proof bundle loaded.";
+        const rpc = $("#rpc");
+        if (p.chainId === 84532 && rpc.value === "https://mainnet.base.org")
+          rpc.value = "https://sepolia.base.org";
+        if (p.chainId === 8453 && rpc.value === "https://sepolia.base.org")
+          rpc.value = "https://mainnet.base.org";
+        fillHash();
+        $("#result").textContent = "Proof file loaded.";
       } else {
         $("#settings").open = true;
         $("#result").textContent =
           "Enter the chain, contract and transaction for this manifest.";
       }
     } catch (e) {
-      $("#result").textContent = e.message;
+      if (input.files[0] !== file) return;
+      loadError = e;
+      $("#result").textContent = "Could not read the proof file. " + e.message;
+    } finally {
+      if (input.files[0] === file) $("#check").disabled = !!loadError;
     }
   };
   $("#check").onclick = async () => {
     const btn = $("#check");
+    const f = input.files[0];
+    const proofInput = loaded;
     btn.disabled = true;
     const steps = [...document.querySelectorAll(".steps li")];
     for (const s of steps) s.classList.remove("passed");
     const step = (i, time) => {
+      if (input.files[0] !== f) return;
       steps[i].classList.add("passed");
       if (time) $("#result").textContent = "Included " + time;
     };
     try {
-      const f = $("#proofFile").files[0];
-      if (!f || f.size > 1500000)
-        throw Error("Select a proof ZIP or a manifest under 1.5 MB.");
+      if (!f || !proofInput) throw Error("Choose a proof file first.");
       const salt = $("#salt").value.trim();
       if (salt && !/^[0-9a-f]{64}$/i.test(salt))
         throw Error("Invalid 32-byte salt.");
-      if (loaded?.proof.salt && loaded.proof.hashing !== "blocktsa-salted-v1")
+      if (
+        proofInput.proof?.salt &&
+        proofInput.proof.hashing !== "blocktsa-salted-v1"
+      )
         throw Error("Unknown salting procedure.");
       const h = await selectedHash(
         $("#algorithm").value,
         salt ? raw(salt) : null,
       );
       step(0);
-      const data = loaded?.manifest || new Uint8Array(await f.arrayBuffer());
+      const data = proofInput.manifest;
       membership(data, h);
       step(1);
       const d = await hashSource(new Blob([data]), "sha512");
@@ -376,8 +455,8 @@ async function verify() {
         contract: $("#address").value.trim(),
         transaction: $("#transaction").value.trim(),
       };
-      if (loaded) {
-        const m = loaded.proof;
+      if (proofInput.proof) {
+        const m = proofInput.proof;
         if (
           m.digest !== d ||
           m.documentHash !== h ||
@@ -389,15 +468,22 @@ async function verify() {
           m.logIndex == null ||
           !m.timestamp
         )
-          throw Error("Bundle metadata mismatch.");
+          throw Error("Document or settings differ from the proof file.");
         Object.assign(p, m);
       }
-      const at = await chainVerify($("#rpc").value, p, d, step);
-      $("#result").textContent = "Finalized · blockchain time " + at;
+      const { time, state } = await chainVerify(
+        $("#rpc").value,
+        p,
+        d,
+        step,
+        proofInput.armored,
+      );
+      if (input.files[0] === f)
+        $("#result").textContent = state + " · blockchain time " + time;
     } catch (e) {
-      $("#result").textContent = e.message;
+      if (input.files[0] === f) $("#result").textContent = e.message;
     } finally {
-      btn.disabled = false;
+      if (input.files[0] === f) btn.disabled = false;
     }
   };
 }

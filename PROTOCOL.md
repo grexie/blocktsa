@@ -8,7 +8,7 @@ Encode each digest as lowercase ASCII hex without a prefix. Sort bytewise, dedup
 
 Verify document membership by exact line. Verify the SHA-512 of the saved manifest against both topics of the same event at the expected contract on the expected chain. Check receipt success, the canonical block and transaction, then the chain's finalized head. The evidence time is the block header timestamp. A finalized commitment supports existence by the inclusion time under the chain's consensus and cryptographic assumptions. Anyone may publish a commitment. Authorship, accuracy and truth require independent evidence.
 
-A portable v1 ZIP stores manifest.txt, proof.json and README.txt without compression. JSON includes digest, documentHash, hashAlgorithm, chainId, contract, transaction, blockNumber, blockHash, logIndex and timestamp (UTC RFC3339). Salted proofs also include hashing = "blocktsa-salted-v1" and salt as 64 hex digits. Additional presentation fields may be ignored. Verify recorded fields against chain data. Archive the manifest and, if used, the salt. Size bounds in BlockTSA clients are implementation limits.
+A portable BlockTSA proof file uses 80-column base64 around a gzipped JSON payload. It includes the exact manifest, its SHA-512 checksum, the document digest, chain, contract, transaction and inclusion metadata. Salted proofs also include the original salt and hashing procedure. Download the file at safe inclusion and verify it independently against the current safe or finalized head. The [proof file format](/docs/proof-file) specifies the byte-level encoding and field definitions.
 
 ```sh
 sha512sum manifest.txt

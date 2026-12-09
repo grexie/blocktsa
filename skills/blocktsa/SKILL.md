@@ -22,10 +22,10 @@ curl --fail-with-body "$INSTANCE/$HASH/status?kind=document"
 
 ## Verify existing evidence
 
-Use the original bytes or supplied hash, saved manifest and expected chain and contract. With a ZIP, extract the three protocol files locally. The signing wallet is unnecessary for verification.
+Use the original bytes or supplied hash, saved manifest and expected chain and contract. Read the armored proof locally. The /docs/proof-file guide specifies the gzip payload, checksum, chain fields and private salt. The signing wallet is unnecessary for verification.
 
 ```sh
-blocktsa verify "$DOCUMENT" --manifest manifest.txt --proof proof.json \
+blocktsa verify "$DOCUMENT" --proof saved.proof \
   --rpc "$RPC" --chain-id "$CHAIN_ID" --contract "$CONTRACT"
 ```
 
