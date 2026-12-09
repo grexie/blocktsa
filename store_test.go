@@ -414,8 +414,9 @@ func TestSharedEndpointLimitSurvivesRestart(t *testing.T) {
 	must(t, s.request("fixed", at.Add(time.Minute)))
 	h := handler(s)
 	for i := 0; i < 16; i++ {
-		path := []string{"/stats", "/readyz", "/manifests", "/healthz", "/openapi.json"}[i%5]
-		r := httptest.NewRequest("GET", path, nil)
+		paths := []string{"/stats", "/readyz", "/manifests", "/healthz", "/openapi.json", "/stats/events"}
+		path := paths[i%len(paths)]
+		r := httptest.NewRequest("HEAD", path, nil)
 		out := httptest.NewRecorder()
 		h.ServeHTTP(out, r)
 		if i < 15 && out.Code != 200 || i == 15 && (out.Code != 429 || out.Header().Get("Retry-After") == "") {

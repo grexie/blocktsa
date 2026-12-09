@@ -9,6 +9,7 @@ The default base URL is https://blocktsa.com. A self-hosted instance exposes the
 | GET /0xHASH/manifest | Immutable bytes for a digest, or newest finalized match for a document. |
 | GET /manifests?limit=25&before=ID | Newest retained records first. Use the last ID as the next exclusive cursor. Maximum limit 100. |
 | GET /stats | Counters, observed expenditure, database size and uptime. |
+| GET /stats/events | Server-sent events. Each data field is a complete statistics snapshot in the same format as GET /stats. |
 | GET /healthz | Liveness. |
 | GET /readyz | Intake capacity, including queue and database admission limits. |
 | GET /openapi.json | OpenAPI 3.1 schema. |
@@ -17,6 +18,8 @@ The default base URL is https://blocktsa.com. A self-hosted instance exposes the
 A 512-bit digest can identify both a document and a manifest. Digest matches take precedence. Pass `kind=document` or `kind=manifest` to select explicitly. Add `digest=0x…` on a document's manifest URL to select a historical match, including an unfinalized match. Repeated identical batches have identical bytes and independent status records. A document with no finalized match has no default downloadable manifest yet.
 
 Status distinguishes pending, batched, broadcast, included, safe, finalized and retrying. `windowStart` and `windowEnd` are UTC collation boundaries. `createdAt` is the collation time. `timestamp` comes from the inclusion block. Only finalized records have `expiresAt`. Compare the ETag before downloading identical bytes. On 429 honor Retry-After (seconds). A 503 signals unavailable capacity or a storage issue. Clients should retain the digest locally when a POST has an ambiguous result and query status before retrying.
+
+Opening or reconnecting a statistics stream counts as one API request. Individual events travel over that connection. Each connection receives a current snapshot, changes to activity and costs, and a clock update each second. Use `curl -N https://blocktsa.com/stats/events` to watch from a terminal. Up to four streams per IP and 48 per instance are supported.
 
 ## Bash and curl
 

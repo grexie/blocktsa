@@ -136,3 +136,29 @@ test("documentation guides render without JavaScript", async ({ browser }, info)
   expect((await page.request.get("http://127.0.0.1:18931/openapi.json")).headers()["content-type"]).toContain("application/json");
   await page.close();
 });
+
+test("an open statistics page receives a submission and reconnects", async ({ page }) => {
+  const snapshotReads = [];
+  page.on("request", r => {
+    if (new URL(r.url()).pathname === "/stats") snapshotReads.push(r.url());
+  });
+  await page.goto("/statistics");
+  const count = page.locator("#metric-accepted");
+  await expect(page.getByRole("status")).toHaveText("Live updates connected");
+  const before = Number((await count.textContent()).replaceAll(",", ""));
+  const hash = createHash("sha256").update("statistics browser test").digest("hex");
+  const submitted = await page.request.post("/submit/0x" + hash);
+  expect(submitted.status()).toBe(202);
+  await expect(count).toHaveText((before + 1).toLocaleString());
+  const uptime = page.locator("#metric-uptimeSeconds");
+  const firstTime = await uptime.textContent();
+  await expect(uptime).not.toHaveText(firstTime);
+  // Safari and Chromium can restore an open page from the back-forward cache.
+  await page.evaluate(() => {
+    window.dispatchEvent(new PageTransitionEvent("pagehide", {persisted:true}));
+    window.dispatchEvent(new PageTransitionEvent("pageshow", {persisted:true}));
+  });
+  const restoredTime = await uptime.textContent();
+  await expect(uptime).not.toHaveText(restoredTime);
+  expect(snapshotReads).toEqual([]);
+});

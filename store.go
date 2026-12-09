@@ -27,6 +27,7 @@ type Store struct {
 	db      *bolt.DB
 	c       Config
 	started time.Time
+	feed    statsFeed
 }
 type Manifest struct {
 	WindowStart time.Time  `json:"windowStart"`
@@ -102,7 +103,7 @@ func openStore(c Config) (*Store, error) {
 		db.Close()
 		return nil, e
 	}
-	return &Store{db, c, time.Now()}, nil
+	return &Store{db: db, c: c, started: time.Now(), feed: statsFeed{changed: make(chan struct{}, 1), listeners: make(map[chan []byte]string)}}, nil
 }
 func bucket(t *bolt.Tx, n string) *bolt.Bucket { return t.Bucket([]byte(n)) }
 func u64(n uint64) []byte                      { return binary.BigEndian.AppendUint64(nil, n) }
@@ -288,6 +289,7 @@ func (s *Store) Submit(h []byte, ip string, now time.Time) (st Status, accepted 
 		next := nextBatch(now)
 		st.Next = &next
 		accepted = true
+		t.OnCommit(s.feed.notify)
 		return nil
 	})
 	return
@@ -339,6 +341,7 @@ func (s *Store) batchOne(now time.Time) (more bool, err error) {
 			}
 		}
 		more = true
+		t.OnCommit(s.feed.notify)
 		due := now.UnixNano()
 		for _, op := range []error{bucket(t, "windows").Delete(u64(window)), bucket(t, "settings").Put([]byte("last-window"), u64(window)), bucket(t, "bytes").Put(u64(id), data), putJSON(bucket(t, "meta"), u64(id), m), bucket(t, "digest").Put(index(d[:], id), []byte{}), putJSON(bucket(t, "jobs"), u64(id), Job{Due: due}), bucket(t, "due").Put(pair(uint64(due), id), []byte{}), add(t, "pending", -len(hs)), add(t, "generated", 1), add(t, "manifestBytes", len(data))} {
 			if op != nil {

@@ -107,6 +107,7 @@ func (s *Store) reserve(t *bolt.Tx, j *Job, now time.Time) error {
 }
 func (s *Store) settle(j Job, m Manifest, ev Evidence, cost *big.Int, now time.Time) error {
 	return s.db.Update(func(t *bolt.Tx) error {
+		t.OnCommit(s.feed.notify)
 		stamp := time.Unix(int64(ev.Header.Time), 0).UTC()
 		b := bucket(t, "costs")
 		for _, f := range []string{"2006-01-02", "2006-01", "2006"} {
@@ -234,6 +235,7 @@ func (ch *Chain) step(ctx context.Context, c *ethclient.Client, s *Store, id uin
 					return e
 				}
 				j.Observed = true
+				t.OnCommit(s.feed.notify)
 			}
 			return saveJob(t, j, m, now.Add(8*time.Second))
 		})

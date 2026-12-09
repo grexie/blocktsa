@@ -431,6 +431,44 @@
         }
       }
     },
+    "/stats/events": {
+      "get": {
+        "summary": "Stream complete live statistics snapshots as server-sent events",
+        "responses": {
+          "200": {
+            "description": "Each SSE data field is a JSON statistics snapshot",
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "UTC minute quota exhausted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Statistics stream capacity reached or service unavailable"
+          }
+        }
+      }
+    },
     "/healthz": {
       "get": {
         "summary": "Check process liveness",

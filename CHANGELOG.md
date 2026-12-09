@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+The statistics page streams current counters, transaction costs and uptime. An open page reconnects and catches up after service interruptions.
+
 ## 0.1.1
 
 Serve all seven documentation guides as accessible HTML, including the agent skill and API reference. Preserve direct downloads for agent tools and existing documentation URLs.

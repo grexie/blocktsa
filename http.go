@@ -89,7 +89,7 @@ func retryAfter(w http.ResponseWriter) {
 }
 func apiPath(path string) bool {
 	switch path {
-	case "/stats", "/manifests", "/healthz", "/readyz", "/openapi.json", "/docs/openapi.json":
+	case "/stats", "/stats/events", "/manifests", "/healthz", "/readyz", "/openapi.json", "/docs/openapi.json":
 		return true
 	}
 	return strings.HasPrefix(path, "/submit/") || strings.HasSuffix(path, "/manifest") || strings.HasSuffix(path, "/status")
@@ -201,6 +201,9 @@ func handler(s *Store) http.Handler {
 			} else {
 				writeJSON(w, 200, map[string]bool{"ready": true})
 			}
+			return
+		case "/stats/events":
+			s.statsEvents(w, r, ip)
 			return
 		case "/stats":
 			v, e := s.Stats(time.Now())
@@ -359,11 +362,12 @@ func serve(ctx context.Context, c Config) error {
 			return e
 		}
 	}
-	server := &http.Server{Addr: c.Listen, Handler: handler(s), ReadHeaderTimeout: 4 * time.Second, ReadTimeout: 8 * time.Second, WriteTimeout: 12 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 8192}
 	ctx, cancel := context.WithCancel(ctx)
+	server := &http.Server{BaseContext: func(net.Listener) context.Context { return ctx }, Addr: c.Listen, Handler: handler(s), ReadHeaderTimeout: 4 * time.Second, ReadTimeout: 8 * time.Second, WriteTimeout: 12 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 8192}
 	var wg sync.WaitGroup
 	defer func() { cancel(); wg.Wait() }()
-	wg.Add(2)
+	wg.Add(3)
+	go func() { defer wg.Done(); s.streamStats(ctx) }()
 	go func() {
 		defer wg.Done()
 		if err := s.Batch(time.Now()); err != nil {

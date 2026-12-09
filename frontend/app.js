@@ -416,41 +416,61 @@ async function list() {
   };
   await page();
 }
-async function statistics() {
-  const v = await (await api("/stats")).json();
+function statistics() {
+  const metrics = {
+    accepted: "Accepted submissions",
+    generated: "Generated manifests",
+    anchored: "Anchored manifests",
+    finalized: "Finalized manifests",
+    pending: "Pending submissions",
+    averageManifestBytes: "Average manifest bytes",
+    databaseBytes: "Database bytes",
+    uptimeSeconds: "Uptime (seconds)",
+    nextBatchAt: "Next batch (UTC)",
+    dailyWei: "Daily spend (wei)",
+    monthlyWei: "Monthly spend (wei)",
+    annualWei: "Annual spend (wei)",
+  };
   main.innerHTML =
-    '<h1 class="page">Service statistics.</h1><p class="intro">Observed activity on ' +
-    escapeText(v.network) +
-    " · chain " +
-    escapeText(v.chainId) +
-    '</p><section class="metrics">' +
-    Object.entries({
-      accepted: "Accepted submissions",
-      generated: "Generated manifests",
-      anchored: "Anchored manifests",
-      finalized: "Finalized manifests",
-      pending: "Pending submissions",
-      averageManifestBytes: "Average manifest bytes",
-      databaseBytes: "Database bytes",
-      uptimeSeconds: "Uptime (seconds)",
-      nextBatchAt: "Next batch (UTC)",
-      dailyWei: "Daily spend (wei)",
-      monthlyWei: "Monthly spend (wei)",
-      annualWei: "Annual spend (wei)",
-    })
+    '<h1 class="page">Service statistics.</h1><p class="intro" id="network"></p>' +
+    '<p class="hint" role="status" id="connection">Connecting to live statistics…</p>' +
+    '<section class="metrics">' +
+    Object.entries(metrics)
       .map(
-        ([k, label]) =>
+        ([key, label]) =>
           "<article><small>" +
           label +
-          "</small><strong>" +
-          escapeText(
-            typeof v[k] === "number" ? Math.round(v[k]).toLocaleString() : v[k],
-          ) +
-          "</strong></article>",
+          '</small><strong id="metric-' +
+          key +
+          '">—</strong></article>',
       )
       .join("") +
-    '</section><h2>Recent transaction costs</h2><div class="list">' +
-    (v.recentCosts.length
+    '</section><h2>Recent transaction costs</h2><div class="list" id="costs"></div>';
+
+  const connection = $("#connection");
+  let stream, retry, lastCosts;
+  function setText(el, text) {
+    if (el.textContent !== text) el.textContent = text;
+  }
+  function display(v) {
+    setText(
+      $("#network"),
+      "Observed activity on " + v.network + " · chain " + v.chainId,
+    );
+    setText(connection, "Live updates connected");
+    for (const key of Object.keys(metrics)) {
+      const value = v[key];
+      setText(
+        $("#metric-" + key),
+        typeof value === "number"
+          ? Math.round(value).toLocaleString()
+          : String(value),
+      );
+    }
+    const costs = JSON.stringify(v.recentCosts);
+    if (costs === lastCosts) return;
+    lastCosts = costs;
+    $("#costs").innerHTML = v.recentCosts.length
       ? v.recentCosts
           .map(
             (r) =>
@@ -463,8 +483,27 @@ async function statistics() {
               "</p></article>",
           )
           .join("")
-      : '<p class="empty">No finalized transaction costs recorded.</p>') +
-    "</div>";
+      : '<p class="empty">No finalized transaction costs recorded.</p>';
+  }
+  function connect() {
+    stream = new EventSource("/stats/events");
+    stream.onmessage = (event) => display(JSON.parse(event.data));
+    stream.onerror = () => {
+      setText(connection, "Connection interrupted. Reconnecting…");
+      if (stream.readyState === EventSource.CLOSED) {
+        clearTimeout(retry);
+        retry = setTimeout(connect, 60000);
+      }
+    };
+  }
+  window.addEventListener("pagehide", () => {
+    clearTimeout(retry);
+    stream.close();
+  });
+  window.addEventListener("pageshow", (event) => {
+    if (event.persisted) connect();
+  });
+  connect();
 }
 function failure(e) {
   const p = document.createElement("p");
