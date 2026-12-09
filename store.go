@@ -443,29 +443,35 @@ func (s *Store) ReadManifest(h []byte, kind, specific string) (data []byte, m Ma
 	return
 }
 func (s *Store) Page(before uint64, limit int) (ms []Manifest, err error) {
-	ms = []Manifest{}
 	err = s.db.View(func(t *bolt.Tx) error {
-		c := bucket(t, "meta").Cursor()
-		k, v := c.Last()
-		if before != 0 {
-			k, _ = c.Seek(u64(before))
-			if k == nil {
-				k, v = c.Last()
-			} else {
-				k, v = c.Prev()
-			}
-		}
-		for ; k != nil && len(ms) < limit; k, v = c.Prev() {
-			var m Manifest
-			if e := json.Unmarshal(v, &m); e != nil {
-				return e
-			}
-			ms = append(ms, m)
-		}
-		return nil
+		ms, err = pageRecords(t, before, limit)
+		return err
 	})
 	return
 }
+
+func pageRecords(t *bolt.Tx, before uint64, limit int) ([]Manifest, error) {
+	ms := []Manifest{}
+	c := bucket(t, "meta").Cursor()
+	k, v := c.Last()
+	if before != 0 {
+		k, _ = c.Seek(u64(before))
+		if k == nil {
+			k, v = c.Last()
+		} else {
+			k, v = c.Prev()
+		}
+	}
+	for ; k != nil && len(ms) < limit; k, v = c.Prev() {
+		var m Manifest
+		if e := json.Unmarshal(v, &m); e != nil {
+			return nil, e
+		}
+		ms = append(ms, m)
+	}
+	return ms, nil
+}
+
 func (s *Store) Stats(now time.Time) (map[string]any, error) {
 	info, e := os.Stat(s.c.DB)
 	if e != nil {

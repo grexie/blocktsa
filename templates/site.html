@@ -9,9 +9,9 @@
       content="{{.Description}}"
     />
     <link rel="icon" href="/mark.svg" />
-    <link rel="stylesheet" href="/style.css?v=identifiers-1" />
+    <link rel="stylesheet" href="/style.css?v=ssr-1" />
     <script defer src="/theme.js"></script>
-    {{if not .Docs}}<script defer src="/app.js?v=receipt-costs-1"></script>{{end}}
+    {{if .Stream}}<script defer src="/live.js?v=ssr-1"></script>{{else if not .Docs}}<script defer src="/app.js?v=ssr-1"></script>{{end}}
     <title>{{.Title}}</title>
   </head>
   <body>
@@ -23,7 +23,7 @@
         >
         <nav aria-label="Primary">
           <a href="/">Timestamp</a><a href="/verify">Verify</a
-          ><a href="/explorer">Explorer</a><a href="/statistics">Statistics</a
+          ><a href="/explorer" {{if .Explorer}}aria-current="page"{{end}}>Explorer</a><a href="/statistics" {{if .Statistics}}aria-current="page"{{end}}>Statistics</a
           ><a href="/documentation" {{if .Docs}}aria-current="page"{{end}}>Docs</a>
         </nav>
         <div class="end">
@@ -51,7 +51,13 @@
         </div>
       </div>
     </header>
-    <main id="main">
+    <main id="main" {{if .Stream}}data-events="{{.Stream}}"{{end}}>
+      {{if .Statistics}}<h1 class="page">Service statistics.</h1><p class="intro" id="network">Observed activity on {{.Statistics.Network}} · chain {{.Statistics.ChainID}}</p>
+        {{template "connection" .}}{{template "statistics-values" .Statistics}}
+      {{else if .Explorer}}<h1 class="page">Manifest explorer.</h1><p class="intro">{{.Description}}</p>
+        {{template "connection" .}}{{template "explorer-values" .Explorer}}
+        <p class="note">Anyone can archive public manifests indefinitely. Predictable documents can be guessed from unsalted hashes.</p>
+      {{end}}
       {{if .Docs}}{{if .Page}}
       <div class="guide-layout">
         <aside aria-label="Documentation sections"><a class="doc-home" href="/documentation">Documentation</a>
@@ -76,7 +82,7 @@
         ><a href="/docs/agent-skill">Agent skill</a>
       </div>
     </footer>
-    {{if not .Docs}}<noscript
+    {{if and (not .Docs) (not .Stream)}}<noscript
       >Use the BlockTSA CLI or enable JavaScript to process documents
       locally.</noscript>{{end}}
   </body>

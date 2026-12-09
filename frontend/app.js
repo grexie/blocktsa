@@ -1,3 +1,4 @@
+import { enableCopy } from "./copy.js";
 import {
   hex,
   raw,
@@ -78,61 +79,7 @@ function identifier(value, label, link = null) {
     '</button><span class="copy-feedback" aria-live="polite"></span></span>'
   );
 }
-main.addEventListener("click", async (event) => {
-  const button = event.target.closest("button.copy-id");
-  if (!button) return;
-  const feedback = button.nextElementSibling;
-  try {
-    await navigator.clipboard.writeText(button.dataset.value);
-    feedback.textContent = "Copied";
-    setTimeout(() => {
-      feedback.textContent = "";
-    }, 1600);
-  } catch {
-    const field = document.createElement("input");
-    field.readOnly = true;
-    field.value = button.dataset.value;
-    field.setAttribute("aria-label", "Full identifier to copy");
-    feedback.replaceChildren(field);
-    field.focus();
-    field.select();
-  }
-});
-
-// Open one stream for the current view. A resumed tab gets a fresh snapshot.
-function watchView(url, display, connection) {
-  let stream, retry;
-  function close() {
-    clearTimeout(retry);
-    if (stream) {
-      stream.onmessage = null;
-      stream.onerror = null;
-      stream.close();
-    }
-  }
-  function connect() {
-    close();
-    stream = new EventSource(url());
-    stream.onmessage = (event) => {
-      display(JSON.parse(event.data));
-      if (connection.textContent !== "Live updates connected")
-        connection.textContent = "Live updates connected";
-    };
-    stream.onerror = () => {
-      connection.textContent = "Connection interrupted. Reconnecting…";
-      if (stream.readyState === EventSource.CLOSED) {
-        clearTimeout(retry);
-        retry = setTimeout(connect, 60000);
-      }
-    };
-  }
-  window.addEventListener("pagehide", close);
-  window.addEventListener("pageshow", (event) => {
-    if (event.persisted) connect();
-  });
-  connect();
-  return connect;
-}
+enableCopy(main);
 function sourceUI() {
   return '<div class="tabs" aria-label="Input type"><button data-mode="file" aria-pressed="true">File</button><button data-mode="text" aria-pressed="false">Text</button><button data-mode="hash" aria-pressed="false">Hash</button></div><div class="source" id="source"></div>';
 }
@@ -454,143 +401,6 @@ async function verify() {
     }
   };
 }
-function list() {
-  main.innerHTML =
-    '<h1 class="page">Manifest explorer.</h1><p class="intro">Browse retained manifests and their blockchain commitments.</p><p class="hint" role="status" id="connection">Connecting to live manifests…</p><div class="list" id="list"></div><div class="pagenav"><button class="secondary" id="prev" disabled>Previous</button><button class="secondary" id="next" disabled>Next</button></div><p class="note">Anyone can archive public manifests indefinitely. Predictable documents can be guessed from unsalted hashes.</p>';
-  let cursors = [0],
-    last = 0;
-  function display(ms) {
-    $("#list").innerHTML = ms.length
-      ? ms
-          .map(
-            (m) =>
-              '<article><div class="row"><strong>Manifest ' +
-              escapeText(m.id) +
-              '</strong><span class="status">' +
-              escapeText(m.status) +
-              '</span></div><p class="digest">' +
-              identifier(m.digest, "SHA-512 hash") +
-              '</p><p class="hint">' +
-              escapeText(m.entries) +
-              (m.entries === 1 ? " entry · " : " entries · ") +
-              escapeText(m.size) +
-              " bytes · Block time " +
-              escapeText(m.timestamp || "pending") +
-              " · Expires " +
-              escapeText(m.expiresAt || "after finality") +
-              '</p><p class="digest">' +
-              (m.transaction
-                ? identifier(m.transaction, "transaction ID", explorer(m))
-                : "Awaiting broadcast") +
-              '</p><a href="/' +
-              normalize(m.digest) +
-              '/manifest">Download manifest ↓</a></article>',
-          )
-          .join("")
-      : '<p class="empty">No retained manifests.</p>';
-    last = ms.at(-1)?.id;
-    $("#prev").disabled = cursors.length < 2;
-    $("#next").disabled = ms.length < 20;
-  }
-  const refresh = watchView(
-    () => "/manifests/events?limit=20&before=" + cursors.at(-1),
-    display,
-    $("#connection"),
-  );
-  function navigate() {
-    $("#prev").disabled = true;
-    $("#next").disabled = true;
-    refresh();
-  }
-  $("#next").onclick = () => {
-    cursors.push(last);
-    navigate();
-  };
-  $("#prev").onclick = () => {
-    cursors.pop();
-    navigate();
-  };
-}
-function statistics() {
-  const metrics = {
-    accepted: "Accepted submissions",
-    generated: "Generated manifests",
-    anchored: "Anchored manifests",
-    finalized: "Finalized manifests",
-    pending: "Pending submissions",
-    averageManifestBytes: "Average manifest bytes",
-    databaseBytes: "Database bytes",
-    uptimeSeconds: "Uptime (seconds)",
-    nextBatchAt: "Next batch (UTC)",
-    dailyEth: "Daily spend (ETH)",
-    monthlyEth: "Monthly spend (ETH)",
-    annualEth: "Annual spend (ETH)",
-  };
-  main.innerHTML =
-    '<h1 class="page">Service statistics.</h1><p class="intro" id="network"></p>' +
-    '<p class="hint" role="status" id="connection">Connecting to live statistics…</p>' +
-    '<section class="metrics">' +
-    Object.entries(metrics)
-      .map(
-        ([key, label]) =>
-          "<article><small>" +
-          label +
-          '</small><strong id="metric-' +
-          key +
-          '">—</strong></article>',
-      )
-      .join("") +
-    '</section><h2>Recent transaction costs</h2><p class="hint">Spend includes contract deployment and manifest anchors from the moment they are mined. UTC period totals are rounded to the nearest gwei.</p><div class="list" id="costs"></div>';
-
-  const connection = $("#connection");
-  let lastCosts;
-  function setText(el, text) {
-    if (el.textContent !== text) el.textContent = text;
-  }
-  function display(v) {
-    setText(
-      $("#network"),
-      "Observed activity on " + v.network + " · chain " + v.chainId,
-    );
-    for (const key of Object.keys(metrics)) {
-      const value = v[key];
-      setText(
-        $("#metric-" + key),
-        typeof value === "number"
-          ? Math.round(value).toLocaleString()
-          : String(value),
-      );
-    }
-    const costs = JSON.stringify(v.recentCosts);
-    if (costs === lastCosts) return;
-    lastCosts = costs;
-    $("#costs").innerHTML = v.recentCosts.length
-      ? v.recentCosts
-          .map(
-            (r) =>
-              "<article><p>" +
-              (r.kind === "deployment"
-                ? "Contract deployment"
-                : "Manifest anchor") +
-              " · " +
-              escapeText(r.costEth) +
-              " ETH · " +
-              (r.finalized ? "Finalized" : "Included") +
-              " · " +
-              escapeText(r.timestamp) +
-              '</p><p class="digest">' +
-              identifier(
-                r.transaction,
-                "transaction ID",
-                explorer({ chainId: v.chainId, transaction: r.transaction }),
-              ) +
-              "</p></article>",
-          )
-          .join("")
-      : '<p class="empty">No transaction fees recorded yet.</p>';
-  }
-  watchView(() => "/stats/events", display, connection);
-}
 function failure(e) {
   const p = document.createElement("p");
   p.className = "result";
@@ -602,8 +412,6 @@ Promise.resolve(
     {
       "/": timestamp,
       "/verify": verify,
-      "/explorer": list,
-      "/statistics": statistics,
     }[path] || timestamp
   )(),
 ).catch(failure);

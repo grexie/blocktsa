@@ -735,3 +735,46 @@ footer strong {
 .copy-feedback { font: 12px -apple-system, BlinkMacSystemFont, sans-serif; color: var(--muted); }
 .copy-feedback:empty { display: none; }
 .copy-feedback input { width: min(16ch, 30vw); }
+
+.manifest-list { display: grid; gap: 14px; margin-top: 20px; }
+.manifest-card, .fee-list:has(.fee-card) {
+  border: 1px solid var(--line); border-radius: 16px; background: var(--surface);
+}
+.manifest-card { padding: 18px 22px; }
+.record-heading { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+.record-heading h2, .fee-description h3 { margin: 0; color: var(--ink); letter-spacing: -.025em; }
+.record-heading h2 { font-size: 19px; line-height: 1.35; }
+.record-summary, .fee-description time { display: block; margin-top: 3px; font-size: 13px; color: var(--muted); line-height: 1.45; }
+.record-state { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); white-space: nowrap; text-transform: capitalize; }
+.record-state::before { content: ""; height: 6px; width: 6px; border-radius: 50%; background: var(--faint); }
+.record-state.settled::before { background: #368353; }
+.record-state.status { border-radius: 20px; padding: 4px 9px; }
+.record-details { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 24px; margin: 15px 0 14px; padding: 14px 0; border-block: 1px solid var(--line); }
+.record-details dt { white-space: nowrap; font-size: 12px; font-weight: 500; color: var(--muted); }
+.record-details dd { margin: 4px 0 0; font-size: 14px; line-height: 1.5; }
+.manifest-card .identifier, .fee-card .identifier { font-size: 13px; }
+.manifest-card .identifier a, .fee-card .identifier a, .manifest-download { text-decoration: none; }
+.manifest-card a:hover, .fee-card a:hover { text-decoration: underline; }
+.manifest-download { display: inline-flex; align-items: center; gap: 8px; padding-block: 3px; font-size: 14px; font-weight: 550; }
+.cost-heading { margin-top: 32px; }
+.fee-list { margin-top: 16px; }
+.fee-card { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(9.5em, auto); align-items: center; gap: 18px; padding: 16px 21px; }
+.fee-card + .fee-card { border-top: 1px solid var(--line); }
+.fee-description h3 { font-size: 16px; line-height: 1.45; }
+.fee-reference { grid-column: 2; grid-row: 1; }
+.fee-amount { grid-column: 3; grid-row: 1; display: grid; justify-items: end; gap: 4px; }
+.fee-amount strong { font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.fee-amount small { font-size: 11px; color: var(--muted); }
+@media (max-width: 640px) {
+  .manifest-card { padding: 15px 16px; }
+  .record-details { gap: 12px; }
+  .fee-card { grid-template-columns: 1fr auto; gap: 4px 10px; padding: 14px 16px; }
+  .fee-reference { grid-column: 1 / -1; grid-row: 2; }
+  .fee-amount { grid-column: 2; }
+}
+@media (max-width: 480px) {
+  .record-details { grid-template-columns: 1fr; gap: 8px; }
+  .record-details > div { display: grid; grid-template-columns: 82px 1fr; align-items: baseline; gap: 5px; }
+  .record-details dd { margin: 0; }
+}
+@media (scripting: none) { main[data-events] .copy-id { display: none; } }

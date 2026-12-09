@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/russross/blackfriday/v2"
 )
@@ -22,11 +23,14 @@ type guide struct {
 type pageData struct {
 	Title, Description string
 	Docs               bool
+	Stream             string
+	Statistics         *statisticsView
+	Explorer           *explorerView
 	Page               *guide
 	Pages              []guide
 }
 
-var layout = template.Must(template.ParseFS(site, "templates/site.html"))
+var layout = template.Must(template.New("site.html").Funcs(template.FuncMap{"identifier": pageIdentifier, "utc": pageTime, "readableUTC": func(t time.Time) string { return t.UTC().Format("2 Jan 2006 · 15:04:05 UTC") }}).ParseFS(site, "templates/site.html", "templates/views.html"))
 var appPage = renderPage(pageData{Title: "BlockTSA — Time passes. Proof remains.", Description: "Create and independently verify a timestamp for a document. Free and open source."})
 var docPages = documentationPages()
 

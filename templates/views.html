@@ -1,0 +1,46 @@
+{{define "connection"}}<p class="hint" role="status" id="connection" hidden></p>{{end}}
+
+{{define "identifier"}}{{if .Short}}<span class="identifier">{{if .URL}}<a href="{{.URL}}" title="View transaction on BaseScan">{{.Short}}</a>{{else}}<span title="{{.Value}}">{{.Short}}</span>{{end}}<button type="button" class="copy-id" data-value="{{.Value}}" aria-label="Copy full {{.Label}}" title="Copy full {{.Label}}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M15.5 5.5V5A2 2 0 0 0 13.5 3h-8a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2H6"/></svg></button><span class="copy-feedback" aria-live="polite"></span></span>{{else}}{{.Value}}{{end}}{{end}}
+
+{{define "statistics-values"}}
+{{template "stats-metrics" .}}
+<h2 class="cost-heading">Recent transaction costs</h2>
+<p class="hint">Deployment and anchor fees appear when mined. UTC totals are rounded to the nearest gwei.</p>
+{{template "fee-rows" .}}
+{{end}}
+
+{{define "stats-metrics"}}
+<section class="metrics">{{range .Metrics}}<article><small>{{.Label}}</small><strong id="metric-{{.Key}}" data-live>{{.Value}}</strong></article>{{end}}</section>
+{{end}}
+
+{{define "fee-rows"}}
+<div class="fee-list" id="costs" data-live>{{range .Costs}}
+  <article class="fee-card">
+    <div class="fee-description"><h3>{{if eq .Kind "deployment"}}Contract deployment{{else}}Manifest anchor{{end}}</h3>
+      {{template "date" .Timestamp}}</div>
+    <div class="fee-amount"><strong>{{.ETH}} <small>ETH</small></strong>
+      <span class="record-state {{if .Finalized}}settled{{end}}">{{if .Finalized}}Finalized{{else}}Included{{end}}</span></div>
+    <div class="fee-reference">{{template "identifier" (identifier .Transaction "transaction ID" $.ChainID)}}</div>
+  </article>
+{{else}}<p class="empty">No transaction fees recorded yet.</p>{{end}}</div>
+{{end}}
+
+{{define "date"}}<time datetime="{{utc .}}" title="{{utc .}}">{{readableUTC .}}</time>{{end}}
+
+{{define "explorer-values"}}
+<div class="manifest-list" id="list" data-live>{{range .Records}}
+  <article class="manifest-card">
+    <div class="record-heading"><div><h2>Manifest {{.ID}}</h2><span class="record-summary">{{.Entries}} {{if eq .Entries 1}}entry{{else}}entries{{end}} · {{.Size}} bytes</span></div>
+      <span class="record-state status {{if .Finalized}}settled{{end}}">{{.Status}}</span></div>
+    <dl class="record-details">
+      <div><dt>SHA-512 hash</dt><dd>{{template "identifier" (identifier .Digest "SHA-512 hash" .ChainID)}}</dd></div>
+      <div><dt>Transaction</dt><dd>{{if .Transaction}}{{template "identifier" (identifier .Transaction "transaction ID" .ChainID)}}{{else}}Awaiting broadcast{{end}}</dd></div>
+      <div><dt>Block time</dt><dd>{{with .Timestamp}}{{template "date" .}}{{else}}Pending{{end}}</dd></div>
+      <div><dt>Expires</dt><dd>{{with .Expires}}{{template "date" .}}{{else}}After finality{{end}}</dd></div>
+    </dl>
+    <a class="manifest-download" href="{{.URL}}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>Download manifest</a>
+  </article>
+{{else}}<p class="empty">No retained manifests.</p>{{end}}</div>
+<div class="pagenav" id="pagination" data-live>{{with .Previous}}<a class="secondary" id="prev" rel="prev" href="{{.}}">Previous</a>{{else}}<button class="secondary" id="prev" disabled>Previous</button>{{end}}
+{{with .Next}}<a class="secondary" id="next" rel="next" href="{{.}}">Next</a>{{else}}<button class="secondary" id="next" disabled>Next</button>{{end}}</div>
+{{end}}

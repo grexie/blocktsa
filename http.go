@@ -89,7 +89,7 @@ func retryAfter(w http.ResponseWriter) {
 }
 func apiPath(path string) bool {
 	switch path {
-	case "/stats", "/stats/events", "/manifests", "/manifests/events", "/healthz", "/readyz", "/openapi.json", "/docs/openapi.json":
+	case "/statistics", "/explorer", "/stats", "/stats/events", "/manifests", "/manifests/events", "/healthz", "/readyz", "/openapi.json", "/docs/openapi.json":
 		return true
 	}
 	return strings.HasPrefix(path, "/submit/") || strings.HasSuffix(path, "/manifest") || strings.HasSuffix(path, "/status")
@@ -203,7 +203,7 @@ func handler(s *Store) http.Handler {
 			}
 			return
 		case "/stats/events":
-			s.events(w, r, ip, liveView{})
+			s.events(w, r, ip, liveView{html: r.URL.Query().Get("format") == "html"})
 			return
 		case "/stats":
 			v, e := s.Stats(time.Now())
@@ -213,7 +213,7 @@ func handler(s *Store) http.Handler {
 				writeJSON(w, 200, v)
 			}
 			return
-		case "/manifests", "/manifests/events":
+		case "/explorer", "/manifests", "/manifests/events":
 			limit := 25
 			before := uint64(0)
 			var e error
@@ -231,8 +231,12 @@ func handler(s *Store) http.Handler {
 				problem(w, 400, "invalid cursor")
 				return
 			}
+			if path == "/explorer" {
+				s.serveView(w, liveView{before: before, limit: explorerPageSize})
+				return
+			}
 			if path == "/manifests/events" {
-				s.events(w, r, ip, liveView{before: before, limit: limit})
+				s.events(w, r, ip, liveView{before: before, limit: limit, html: r.URL.Query().Get("format") == "html"})
 				return
 			}
 			ms, e := s.Page(before, limit)
@@ -242,7 +246,10 @@ func handler(s *Store) http.Handler {
 			}
 			writeJSON(w, 200, ms)
 			return
-		case "/", "/index.html", "/verify", "/explorer", "/statistics":
+		case "/statistics":
+			s.serveView(w, liveView{})
+			return
+		case "/", "/index.html", "/verify":
 			sendPage(w, appPage)
 			return
 		case "/openapi.json", "/docs/openapi.json":

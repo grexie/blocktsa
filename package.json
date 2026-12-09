@@ -4,7 +4,7 @@
   "private": true,
   "scripts": {
     "contract": "node scripts/contract.cjs",
-    "web": "esbuild frontend/app.js --bundle --minify --legal-comments=linked --loader:.hex=text --outfile=web/app.js",
+    "web": "esbuild frontend/app.js frontend/live.js --bundle --minify --legal-comments=linked --loader:.hex=text --outdir=web",
     "test:browser": "playwright test"
   },
   "devDependencies": {

@@ -12,6 +12,7 @@ import (
 
 // A zero limit selects statistics. A positive limit selects one manifest page.
 type liveView struct {
+	html   bool
 	before uint64
 	limit  int
 }
@@ -60,6 +61,9 @@ func (f *liveFeed) unsubscribe(sub *subscription) {
 }
 
 func (s *Store) snapshot(v liveView) ([]byte, error) {
+	if v.html {
+		return s.viewUpdate(v)
+	}
 	if v.limit > 0 {
 		records, err := s.Page(v.before, v.limit)
 		if err != nil {
@@ -138,6 +142,7 @@ func (s *Store) events(w http.ResponseWriter, r *http.Request, ip string, view l
 	controller := http.NewResponseController(w)
 	heartbeat := time.NewTicker(10 * time.Second)
 	defer heartbeat.Stop()
+	var delivered map[string]string
 	for {
 		var data []byte
 		select {
@@ -150,6 +155,24 @@ func (s *Store) events(w http.ResponseWriter, r *http.Request, ip string, view l
 			return
 		}
 		var err error
+		if view.html && data != nil {
+			// Compare with the last delivered snapshot. Slow clients can skip queued updates.
+			var next map[string]string
+			if json.Unmarshal(data, &next) != nil {
+				return
+			}
+			delta := make(map[string]string)
+			for key, value := range next {
+				if old, ok := delivered[key]; !ok || old != value {
+					delta[key] = value
+				}
+			}
+			delivered = next
+			data, err = json.Marshal(delta)
+			if err != nil {
+				return
+			}
+		}
 		if data == nil {
 			_, err = fmt.Fprint(w, ": keepalive\n\n")
 		} else {

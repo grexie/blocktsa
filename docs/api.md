@@ -22,7 +22,7 @@ Status distinguishes pending, batched, broadcast, included, safe, finalized and 
 
 Spend covers the current UTC day, month and year. The service adds the verified deployment fee and mined anchor fees in exact wei, then rounds each total to the nearest gwei. `dailyEth`, `monthlyEth` and `annualEth` are decimal ETH strings with nine fractional digits. The corresponding `Wei` fields preserve the exact amounts. Each recent cost includes `costEth`, `costWei`, a transaction hash, its block time, its kind (deployment or anchor), and a finality flag.
 
-Opening or reconnecting a statistics or manifest stream counts as one API request. Individual events travel over that connection. Each connection receives an initial snapshot. Manifest streams publish when their selected page changes. Statistics streams also publish clock updates. Use `curl -N https://blocktsa.com/stats/events` to watch from a terminal. Both endpoints share the limit of four simultaneous streams per IP and 48 per instance.
+The statistics and explorer web pages serve current HTML, including fee rows, manifest records, and pagination links. Loading either page and opening or reconnecting its live stream each count as one request. Individual events travel over that connection. Each connection receives an initial snapshot. Manifest streams publish when their selected page changes. Statistics streams also publish clock updates. Use `curl -N https://blocktsa.com/stats/events` to watch from a terminal. Both endpoints share the limit of four simultaneous streams per IP and 48 per instance.
 
 ## Bash and curl
 

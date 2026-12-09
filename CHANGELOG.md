@@ -1,8 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.1.2
 
-The statistics page streams current counters, transaction costs and uptime. An open page reconnects and catches up after service interruptions. The manifest explorer follows its current page as records are created and confirmed. SHA-512 hashes and transaction IDs have compact display labels and copy buttons. Base transactions link to BaseScan. Daily, monthly and annual spend include deployment and anchor fees as soon as their receipts are mined. The statistics page displays ETH to nine decimal places.
+The statistics and explorer pages render current data on the server and support navigation with JavaScript disabled. Manifest cards label hashes and UTC dates, and the fee list aligns ETH amounts. The statistics page streams current counters, transaction costs and uptime. An open page reconnects and catches up after service interruptions. The manifest explorer follows its current page as records are created and confirmed. SHA-512 hashes and transaction IDs have compact display labels and copy buttons. Base transactions link to BaseScan. Daily, monthly and annual spend include deployment and anchor fees as soon as their receipts are mined. The statistics page displays ETH to nine decimal places.
 
 ## 0.1.1
 

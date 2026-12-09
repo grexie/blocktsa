@@ -182,3 +182,35 @@ test("an open statistics page receives a submission and reconnects", async ({ pa
   await expect(uptime).not.toHaveText(restoredTime);
   expect(snapshotReads).toEqual([]);
 });
+
+test("statistics and retained manifest cards work with JavaScript disabled", async ({ browser }, info) => {
+  const context = await browser.newContext({javaScriptEnabled: false});
+  const page = await context.newPage();
+  const events = [];
+  page.on("request", r => { if (new URL(r.url()).pathname.endsWith("/events")) events.push(r.url()); });
+  const origin = "http://127.0.0.1:18931";
+  const costs = await (await page.request.get(origin + "/stats")).json();
+  if (!costs.recentCosts.length) {
+    const hash = createHash("sha512").update("server-rendered card fixture").digest("hex");
+    expect((await page.request.post(origin + "/submit/0x" + hash)).ok()).toBe(true);
+    await expect.poll(async () => (await (await page.request.get(origin + "/stats")).json()).recentCosts.length,
+      {timeout: 110000, intervals: [10000]}).toBeGreaterThan(0);
+  }
+  for (const width of [390, 1280]) {
+    await page.setViewportSize({width, height: 900});
+    await page.goto("http://127.0.0.1:18931/explorer");
+    const manifest = page.locator(".manifest-card").first();
+    await expect(manifest.getByRole("heading")).toContainText("Manifest");
+    await expect(manifest.getByRole("link", {name: "Download manifest"})).toHaveAttribute("href", /^\/0x[0-9a-f]{128}\/manifest$/);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await manifest.screenshot({path: info.outputPath("manifest-" + width + ".png")});
+    await page.goto("http://127.0.0.1:18931/statistics");
+    await expect(page.locator("#metric-dailyEth")).toHaveText(/^\d+\.\d{9}$/);
+    const fee = page.locator("#costs .fee-card").first();
+    await expect(fee.locator(".fee-amount")).toContainText("ETH");
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await fee.screenshot({path: info.outputPath("fee-" + width + ".png")});
+  }
+  expect(events).toEqual([]);
+  await context.close();
+});
