@@ -414,7 +414,7 @@ func TestSharedEndpointLimitSurvivesRestart(t *testing.T) {
 	must(t, s.request("fixed", at.Add(time.Minute)))
 	h := handler(s)
 	for i := 0; i < 16; i++ {
-		paths := []string{"/stats", "/readyz", "/manifests", "/healthz", "/openapi.json", "/stats/events"}
+		paths := []string{"/stats", "/readyz", "/manifests", "/healthz", "/openapi.json", "/stats/events", "/manifests/events"}
 		path := paths[i%len(paths)]
 		r := httptest.NewRequest("HEAD", path, nil)
 		out := httptest.NewRecorder()

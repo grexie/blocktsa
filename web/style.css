@@ -728,3 +728,10 @@ footer strong {
   .guide-layout { grid-template-columns: minmax(0, 1fr); gap: 22px; margin-top: 26px; }
   .guide-layout aside ul { display: none; }
 }
+
+.identifier { display: inline-flex; align-items: center; gap: .35rem; max-width: 100%; vertical-align: middle; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; }
+.copy-id { display: inline-grid; place-items: center; flex: none; width: 30px; height: 30px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--muted); }
+.copy-id:hover, .copy-id:focus-visible { background: var(--tab); color: var(--ink); }
+.copy-feedback { font: 12px -apple-system, BlinkMacSystemFont, sans-serif; color: var(--muted); }
+.copy-feedback:empty { display: none; }
+.copy-feedback input { width: min(16ch, 30vw); }

@@ -89,7 +89,7 @@ func retryAfter(w http.ResponseWriter) {
 }
 func apiPath(path string) bool {
 	switch path {
-	case "/stats", "/stats/events", "/manifests", "/healthz", "/readyz", "/openapi.json", "/docs/openapi.json":
+	case "/stats", "/stats/events", "/manifests", "/manifests/events", "/healthz", "/readyz", "/openapi.json", "/docs/openapi.json":
 		return true
 	}
 	return strings.HasPrefix(path, "/submit/") || strings.HasSuffix(path, "/manifest") || strings.HasSuffix(path, "/status")
@@ -203,7 +203,7 @@ func handler(s *Store) http.Handler {
 			}
 			return
 		case "/stats/events":
-			s.statsEvents(w, r, ip)
+			s.events(w, r, ip, liveView{})
 			return
 		case "/stats":
 			v, e := s.Stats(time.Now())
@@ -213,7 +213,7 @@ func handler(s *Store) http.Handler {
 				writeJSON(w, 200, v)
 			}
 			return
-		case "/manifests":
+		case "/manifests", "/manifests/events":
 			limit := 25
 			before := uint64(0)
 			var e error
@@ -229,6 +229,10 @@ func handler(s *Store) http.Handler {
 			}
 			if e != nil {
 				problem(w, 400, "invalid cursor")
+				return
+			}
+			if path == "/manifests/events" {
+				s.events(w, r, ip, liveView{before: before, limit: limit})
 				return
 			}
 			ms, e := s.Page(before, limit)
@@ -367,7 +371,7 @@ func serve(ctx context.Context, c Config) error {
 	var wg sync.WaitGroup
 	defer func() { cancel(); wg.Wait() }()
 	wg.Add(3)
-	go func() { defer wg.Done(); s.streamStats(ctx) }()
+	go func() { defer wg.Done(); s.streamUpdates(ctx) }()
 	go func() {
 		defer wg.Done()
 		if err := s.Batch(time.Now()); err != nil {

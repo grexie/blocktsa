@@ -47,6 +47,92 @@ function explorer(m) {
     ? root + "/tx/" + m.transaction
     : null;
 }
+const copyIcon =
+  '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M15.5 5.5V5A2 2 0 0 0 13.5 3h-8a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2H6"/></svg>';
+function identifier(value, label, link = null) {
+  if (!/^0x(?:[a-f0-9]{64}|[a-f0-9]{128})$/i.test(value))
+    return escapeText(value);
+  const short =
+    "0x" +
+    value.slice(2, 8).toUpperCase() +
+    "..." +
+    value.slice(-6).toUpperCase();
+  const text = link
+    ? '<a href="' +
+      escapeText(link) +
+      '" title="View transaction on BaseScan">' +
+      short +
+      "</a>"
+    : "<span>" + short + "</span>";
+  return (
+    '<span class="identifier">' +
+    text +
+    '<button type="button" class="copy-id" data-value="' +
+    value +
+    '" aria-label="Copy full ' +
+    label +
+    '" title="Copy full ' +
+    label +
+    '">' +
+    copyIcon +
+    '</button><span class="copy-feedback" aria-live="polite"></span></span>'
+  );
+}
+main.addEventListener("click", async (event) => {
+  const button = event.target.closest("button.copy-id");
+  if (!button) return;
+  const feedback = button.nextElementSibling;
+  try {
+    await navigator.clipboard.writeText(button.dataset.value);
+    feedback.textContent = "Copied";
+    setTimeout(() => {
+      feedback.textContent = "";
+    }, 1600);
+  } catch {
+    const field = document.createElement("input");
+    field.readOnly = true;
+    field.value = button.dataset.value;
+    field.setAttribute("aria-label", "Full identifier to copy");
+    feedback.replaceChildren(field);
+    field.focus();
+    field.select();
+  }
+});
+
+// Open one stream for the current view. A resumed tab gets a fresh snapshot.
+function watchView(url, display, connection) {
+  let stream, retry;
+  function close() {
+    clearTimeout(retry);
+    if (stream) {
+      stream.onmessage = null;
+      stream.onerror = null;
+      stream.close();
+    }
+  }
+  function connect() {
+    close();
+    stream = new EventSource(url());
+    stream.onmessage = (event) => {
+      display(JSON.parse(event.data));
+      if (connection.textContent !== "Live updates connected")
+        connection.textContent = "Live updates connected";
+    };
+    stream.onerror = () => {
+      connection.textContent = "Connection interrupted. Reconnecting…";
+      if (stream.readyState === EventSource.CLOSED) {
+        clearTimeout(retry);
+        retry = setTimeout(connect, 60000);
+      }
+    };
+  }
+  window.addEventListener("pagehide", close);
+  window.addEventListener("pageshow", (event) => {
+    if (event.persisted) connect();
+  });
+  connect();
+  return connect;
+}
 function sourceUI() {
   return '<div class="tabs" aria-label="Input type"><button data-mode="file" aria-pressed="true">File</button><button data-mode="text" aria-pressed="false">Text</button><button data-mode="hash" aria-pressed="false">Hash</button></div><div class="source" id="source"></div>';
 }
@@ -198,10 +284,18 @@ async function timestamp() {
             safe: "Safe on-chain. Waiting for finality.",
             finalized: "Finalized. Your proof is ready to download.",
             retrying: "Queued for another anchoring attempt.",
-          }[st.status] || st.status) +
-          " " +
-          h;
+          }[st.status] || st.status) + " ";
+        if (h.length === 130)
+          out.insertAdjacentHTML("beforeend", identifier(h, "SHA-512 hash"));
+        else out.append(h);
         const m = st.status === "pending" ? null : st.manifests[0];
+        if (m?.transaction) {
+          out.append(" · ");
+          out.insertAdjacentHTML(
+            "beforeend",
+            identifier(m.transaction, "transaction ID", explorer(m)),
+          );
+        }
         if (m?.finalized) {
           const proof = {
             ...m,
@@ -234,13 +328,6 @@ async function timestamp() {
             }
           };
           $("#links").append(link, bundle);
-          const url = explorer(m);
-          if (url) {
-            const a = document.createElement("a");
-            a.href = url;
-            a.textContent = "Transaction ↗";
-            $("#links").append(a);
-          }
           return;
         }
         timer = setTimeout(async () => {
@@ -367,15 +454,12 @@ async function verify() {
     }
   };
 }
-async function list() {
+function list() {
   main.innerHTML =
-    '<h1 class="page">Manifest explorer.</h1><p class="intro">Browse retained manifests and their blockchain commitments.</p><div class="list" id="list"></div><div class="pagenav"><button class="secondary" id="prev">Previous</button><button class="secondary" id="next">Next</button></div><p class="note">Anyone can archive public manifests indefinitely. Predictable documents can be guessed from unsalted hashes.</p>';
+    '<h1 class="page">Manifest explorer.</h1><p class="intro">Browse retained manifests and their blockchain commitments.</p><p class="hint" role="status" id="connection">Connecting to live manifests…</p><div class="list" id="list"></div><div class="pagenav"><button class="secondary" id="prev" disabled>Previous</button><button class="secondary" id="next" disabled>Next</button></div><p class="note">Anyone can archive public manifests indefinitely. Predictable documents can be guessed from unsalted hashes.</p>';
   let cursors = [0],
     last = 0;
-  async function page() {
-    const ms = await (
-      await api("/manifests?limit=20&before=" + cursors.at(-1))
-    ).json();
+  function display(ms) {
     $("#list").innerHTML = ms.length
       ? ms
           .map(
@@ -385,17 +469,19 @@ async function list() {
               '</strong><span class="status">' +
               escapeText(m.status) +
               '</span></div><p class="digest">' +
-              escapeText(m.digest) +
+              identifier(m.digest, "SHA-512 hash") +
               '</p><p class="hint">' +
               escapeText(m.entries) +
-              " entries · " +
+              (m.entries === 1 ? " entry · " : " entries · ") +
               escapeText(m.size) +
               " bytes · Block time " +
               escapeText(m.timestamp || "pending") +
               " · Expires " +
               escapeText(m.expiresAt || "after finality") +
               '</p><p class="digest">' +
-              escapeText(m.transaction || "Awaiting broadcast") +
+              (m.transaction
+                ? identifier(m.transaction, "transaction ID", explorer(m))
+                : "Awaiting broadcast") +
               '</p><a href="/' +
               normalize(m.digest) +
               '/manifest">Download manifest ↓</a></article>',
@@ -406,15 +492,24 @@ async function list() {
     $("#prev").disabled = cursors.length < 2;
     $("#next").disabled = ms.length < 20;
   }
+  const refresh = watchView(
+    () => "/manifests/events?limit=20&before=" + cursors.at(-1),
+    display,
+    $("#connection"),
+  );
+  function navigate() {
+    $("#prev").disabled = true;
+    $("#next").disabled = true;
+    refresh();
+  }
   $("#next").onclick = () => {
     cursors.push(last);
-    page().catch(failure);
+    navigate();
   };
   $("#prev").onclick = () => {
     cursors.pop();
-    page().catch(failure);
+    navigate();
   };
-  await page();
 }
 function statistics() {
   const metrics = {
@@ -448,7 +543,7 @@ function statistics() {
     '</section><h2>Recent transaction costs</h2><div class="list" id="costs"></div>';
 
   const connection = $("#connection");
-  let stream, retry, lastCosts;
+  let lastCosts;
   function setText(el, text) {
     if (el.textContent !== text) el.textContent = text;
   }
@@ -457,7 +552,6 @@ function statistics() {
       $("#network"),
       "Observed activity on " + v.network + " · chain " + v.chainId,
     );
-    setText(connection, "Live updates connected");
     for (const key of Object.keys(metrics)) {
       const value = v[key];
       setText(
@@ -479,31 +573,17 @@ function statistics() {
               " wei · " +
               escapeText(r.timestamp) +
               '</p><p class="digest">' +
-              escapeText(r.transaction) +
+              identifier(
+                r.transaction,
+                "transaction ID",
+                explorer({ chainId: v.chainId, transaction: r.transaction }),
+              ) +
               "</p></article>",
           )
           .join("")
       : '<p class="empty">No finalized transaction costs recorded.</p>';
   }
-  function connect() {
-    stream = new EventSource("/stats/events");
-    stream.onmessage = (event) => display(JSON.parse(event.data));
-    stream.onerror = () => {
-      setText(connection, "Connection interrupted. Reconnecting…");
-      if (stream.readyState === EventSource.CLOSED) {
-        clearTimeout(retry);
-        retry = setTimeout(connect, 60000);
-      }
-    };
-  }
-  window.addEventListener("pagehide", () => {
-    clearTimeout(retry);
-    stream.close();
-  });
-  window.addEventListener("pageshow", (event) => {
-    if (event.persisted) connect();
-  });
-  connect();
+  watchView(() => "/stats/events", display, connection);
 }
 function failure(e) {
   const p = document.createElement("p");

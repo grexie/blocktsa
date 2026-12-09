@@ -45,6 +45,9 @@ test("responsive pages and themes", async ({ page }, info) => {
 test("salted document to independent finalized ZIP verification", async ({
   page,
 }) => {
+  const explorerPage = await page.context().newPage();
+  await explorerPage.goto("/explorer");
+  await expect(explorerPage.getByText("No retained manifests.")).toBeVisible();
   const requests = [];
   page.on("request", (r) => {
     if (r.url().includes("/submit/"))
@@ -78,6 +81,20 @@ test("salted document to independent finalized ZIP verification", async ({
     { url: "http://127.0.0.1:18931/submit/0x" + hash, body: null },
   ]);
   expect(p.documentHash).toBe("0x" + hash);
+  const card = explorerPage.locator("#list article").first();
+  await expect(card.locator(".status")).toHaveText("finalized");
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  await explorerPage.bringToFront();
+  for (const [label, value] of [["SHA-512 hash", p.digest], ["transaction ID", p.transaction]]) {
+    const short = "0x" + value.slice(2, 8).toUpperCase() + "..." + value.slice(-6).toUpperCase();
+    await expect(card.getByText(short, {exact: true})).toBeVisible();
+    const button = card.getByRole("button", {name: "Copy full " + label});
+    await expect(button.locator("svg")).toBeVisible();
+    await button.click();
+    expect(await explorerPage.evaluate(() => navigator.clipboard.readText())).toBe(value);
+  }
+  await explorerPage.close();
+  await page.bringToFront();
   await page.goto("/verify");
   await page.getByRole("button", { name: "Text", exact: true }).click();
   await page.getByLabel("Original text").fill("browser proof vector");

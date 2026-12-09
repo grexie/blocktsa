@@ -74,8 +74,14 @@ func clearInclusion(m *Manifest) {
 	m.Cost = ""
 	m.Finalized = false
 }
+func (s *Store) updateManifest(fn func(*bolt.Tx) error) error {
+	return s.db.Update(func(t *bolt.Tx) error {
+		t.OnCommit(s.feed.notify)
+		return fn(t)
+	})
+}
 func (s *Store) record(j Job, m Manifest, when time.Time) error {
-	return s.db.Update(func(t *bolt.Tx) error { return saveJob(t, j, m, when) })
+	return s.updateManifest(func(t *bolt.Tx) error { return saveJob(t, j, m, when) })
 }
 func (s *Store) retry(id uint64, now time.Time) error {
 	j, m, e := s.loadJob(id)
@@ -106,8 +112,7 @@ func (s *Store) reserve(t *bolt.Tx, j *Job, now time.Time) error {
 	return b.Put([]byte("reserved"), []byte(reserved.String()))
 }
 func (s *Store) settle(j Job, m Manifest, ev Evidence, cost *big.Int, now time.Time) error {
-	return s.db.Update(func(t *bolt.Tx) error {
-		t.OnCommit(s.feed.notify)
+	return s.updateManifest(func(t *bolt.Tx) error {
 		stamp := time.Unix(int64(ev.Header.Time), 0).UTC()
 		b := bucket(t, "costs")
 		for _, f := range []string{"2006-01-02", "2006-01", "2006"} {
@@ -229,13 +234,12 @@ func (ch *Chain) step(ctx context.Context, c *ethclient.Client, s *Store, id uin
 			return s.settle(j, m, ev, cost, now)
 		}
 		j.Attempts = 0
-		return s.db.Update(func(t *bolt.Tx) error {
+		return s.updateManifest(func(t *bolt.Tx) error {
 			if ev.Receipt.Status == 1 && !j.Observed {
 				if e := add(t, "anchored", 1); e != nil {
 					return e
 				}
 				j.Observed = true
-				t.OnCommit(s.feed.notify)
 			}
 			return saveJob(t, j, m, now.Add(8*time.Second))
 		})
@@ -281,7 +285,7 @@ func (ch *Chain) step(ctx context.Context, c *ethclient.Client, s *Store, id uin
 					j.Hashes = append(j.Hashes, other.Hash().Hex())
 					return s.record(j, m, now)
 				}
-				return s.db.Update(func(t *bolt.Tx) error {
+				return s.updateManifest(func(t *bolt.Tx) error {
 					if e := changeAmount(bucket(t, "costs"), "reserved", big.NewInt(-j.Reserve)); e != nil {
 						return e
 					}
@@ -331,7 +335,7 @@ func (ch *Chain) step(ctx context.Context, c *ethclient.Client, s *Store, id uin
 			j.Hashes = append(j.Hashes, signed.Hash().Hex())
 			j.LastSigned = now
 			m.Transaction = signed.Hash().Hex()
-			e = s.db.Update(func(t *bolt.Tx) error {
+			e = s.updateManifest(func(t *bolt.Tx) error {
 				if fresh {
 					if e := s.reserve(t, &j, now); e != nil {
 						return e

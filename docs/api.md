@@ -8,6 +8,7 @@ The default base URL is https://blocktsa.com. A self-hosted instance exposes the
 | GET /0xHASH/status | Pending state and retained matches, latest first. 404 for an unknown identifier. |
 | GET /0xHASH/manifest | Immutable bytes for a digest, or newest finalized match for a document. |
 | GET /manifests?limit=25&before=ID | Newest retained records first. Use the last ID as the next exclusive cursor. Maximum limit 100. |
+| GET /manifests/events?limit=25&before=ID | Live snapshots of the same manifest page and cursor, including changes to transaction IDs, status and expiry. |
 | GET /stats | Counters, observed expenditure, database size and uptime. |
 | GET /stats/events | Server-sent events. Each data field is a complete statistics snapshot in the same format as GET /stats. |
 | GET /healthz | Liveness. |
@@ -19,7 +20,7 @@ A 512-bit digest can identify both a document and a manifest. Digest matches tak
 
 Status distinguishes pending, batched, broadcast, included, safe, finalized and retrying. `windowStart` and `windowEnd` are UTC collation boundaries. `createdAt` is the collation time. `timestamp` comes from the inclusion block. Only finalized records have `expiresAt`. Compare the ETag before downloading identical bytes. On 429 honor Retry-After (seconds). A 503 signals unavailable capacity or a storage issue. Clients should retain the digest locally when a POST has an ambiguous result and query status before retrying.
 
-Opening or reconnecting a statistics stream counts as one API request. Individual events travel over that connection. Each connection receives a current snapshot, changes to activity and costs, and a clock update each second. Use `curl -N https://blocktsa.com/stats/events` to watch from a terminal. Up to four streams per IP and 48 per instance are supported.
+Opening or reconnecting a statistics or manifest stream counts as one API request. Individual events travel over that connection. Each connection receives an initial snapshot. Manifest streams publish when their selected page changes. Statistics streams also publish clock updates. Use `curl -N https://blocktsa.com/stats/events` to watch from a terminal. Both endpoints share the limit of four simultaneous streams per IP and 48 per instance.
 
 ## Bash and curl
 

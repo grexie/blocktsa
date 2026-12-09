@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-The statistics page streams current counters, transaction costs and uptime. An open page reconnects and catches up after service interruptions.
+The statistics page streams current counters, transaction costs and uptime. An open page reconnects and catches up after service interruptions. The manifest explorer follows its current page as records are created and confirmed. SHA-512 hashes and transaction IDs have compact display labels and copy buttons. Base transactions link to BaseScan.
 
 ## 0.1.1
 

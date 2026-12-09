@@ -27,7 +27,7 @@ type Store struct {
 	db      *bolt.DB
 	c       Config
 	started time.Time
-	feed    statsFeed
+	feed    liveFeed
 }
 type Manifest struct {
 	WindowStart time.Time  `json:"windowStart"`
@@ -103,7 +103,7 @@ func openStore(c Config) (*Store, error) {
 		db.Close()
 		return nil, e
 	}
-	return &Store{db: db, c: c, started: time.Now(), feed: statsFeed{changed: make(chan struct{}, 1), listeners: make(map[chan []byte]string)}}, nil
+	return &Store{db: db, c: c, started: time.Now(), feed: liveFeed{changed: make(chan struct{}, 1), listeners: make(map[*subscription]struct{})}}, nil
 }
 func bucket(t *bolt.Tx, n string) *bolt.Bucket { return t.Bucket([]byte(n)) }
 func u64(n uint64) []byte                      { return binary.BigEndian.AppendUint64(nil, n) }
@@ -367,6 +367,7 @@ func (s *Store) Prune(now time.Time) error {
 		if k == nil || num(k[:8]) > uint64(now.UnixNano()) {
 			return nil
 		}
+		t.OnCommit(s.feed.notify)
 		id := num(k[8:])
 		var m Manifest
 		if e := getJSON(bucket(t, "meta"), u64(id), &m); e != nil {
