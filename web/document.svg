@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 110 96" fill="none">
+<defs><linearGradient id="paper" x2=".8" y2="1" gradientUnits="objectBoundingBox"><stop stop-color="#fff"/><stop offset="1" stop-color="#e7eaf0"/></linearGradient><linearGradient id="fold" x2="1" y2="1"><stop stop-color="#d0d5df"/><stop offset="1" stop-color="#f8f9fb"/></linearGradient><linearGradient id="clock" x2="0" y2="1"><stop stop-color="#5a626e"/><stop offset="1" stop-color="#272b32"/></linearGradient></defs>
+<path d="m22 13 37-6 14 12 9 57-46 8a5 5 0 0 1-6-4l-10-62a5 5 0 0 1 2-5Z" fill="#cfd4dd" stroke="#b6bcc5"/>
+<path d="M34 10h32l16 16v53a4 4 0 0 1-4 4H34a5 5 0 0 1-5-5V15a5 5 0 0 1 5-5Z" fill="url(#paper)" stroke="#b6bdc8"/>
+<path d="M66 10v12a4 4 0 0 0 4 4h12" fill="url(#fold)" stroke="#b6bdc8"/><path d="M40 38h29m-29 9h23m-23 9h19" stroke="#c3c9d2" stroke-width="2.8" stroke-linecap="round"/>
+<circle cx="79" cy="71" r="18" fill="url(#clock)" stroke="#fff" stroke-width="2.5"/><path d="M79 60v11l7 4" stroke="#fff" stroke-width="2.5" stroke-linecap="round"/></svg>

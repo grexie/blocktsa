@@ -1,0 +1,20 @@
+{
+  "name": "blocktsa-tools",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "contract": "node scripts/contract.cjs",
+    "web": "esbuild frontend/app.js --bundle --minify --legal-comments=linked --loader:.hex=text --outfile=web/app.js",
+    "test:browser": "playwright test"
+  },
+  "devDependencies": {
+    "@noble/hashes": "2.5.0",
+    "@playwright/test": "1.65.2",
+    "esbuild": "0.28.2",
+    "fflate": "0.8.4",
+    "solc": "0.8.39"
+  },
+  "overrides": {
+    "tmp": "0.2.7"
+  }
+}

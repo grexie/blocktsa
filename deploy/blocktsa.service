@@ -1,0 +1,20 @@
+[Unit]
+Description=BlockTSA timestamp service
+After=network-online.target
+Wants=network-online.target
+[Service]
+User=blocktsa
+Group=blocktsa
+StateDirectory=blocktsa
+WorkingDirectory=/var/lib/blocktsa
+EnvironmentFile=/etc/blocktsa/config.env
+ExecStart=/usr/local/bin/blocktsa serve --db /var/lib/blocktsa/blocktsa.db --wallet /var/lib/blocktsa/keystore
+Restart=on-failure
+TimeoutStopSec=30
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+[Install]
+WantedBy=multi-user.target

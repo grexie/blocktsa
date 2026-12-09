@@ -1,0 +1,13 @@
+.git
+.env
+data
+dist
+node_modules
+test-results
+*.db
+*.key
+blocktsa
+work
+**/wallet-password
+**/UTC--*
+**/*.pem

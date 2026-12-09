@@ -1,0 +1,12 @@
+node_modules/
+dist/
+data/
+.env
+*.db
+/blocktsa
+*.key
+test-results/
+playwright-report/
+wallet-password
+UTC--*
+*.pem

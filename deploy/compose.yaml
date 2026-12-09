@@ -1,0 +1,23 @@
+services:
+  blocktsa:
+    build:
+      context: ..
+    image: blocktsa:local
+    restart: unless-stopped
+    env_file: .env
+    ports:
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - blocktsa-data:/data
+    secrets:
+      - wallet_password
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+volumes:
+  blocktsa-data:
+secrets:
+  wallet_password:
+    file: ./wallet-password

@@ -1,0 +1,64 @@
+version: "3.8"
+services:
+  web:
+    image: ${BLOCKTSA_IMAGE:?set a verified image digest}
+    command: ["serve"]
+    read_only: true
+    stop_grace_period: 25s
+    environment:
+      BLOCKTSA_CHAIN: base
+      BLOCKTSA_ANCHOR_MODE: paused
+      BLOCKTSA_DB: /data/blocktsa.db
+      BLOCKTSA_LISTEN: 0.0.0.0:8080
+      BLOCKTSA_TRUSTED_PROXIES: ${BLOCKTSA_TRUSTED_PROXIES:?set trusted ingress CIDRs}
+      BLOCKTSA_CLOUDFLARE_CIDRS: ${BLOCKTSA_CLOUDFLARE_CIDRS:-}
+    volumes:
+      - data:/data
+    networks:
+      - traefik
+    healthcheck:
+      test: ["CMD", "/blocktsa", "healthcheck"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 5s
+    deploy:
+      replicas: 1
+      placement:
+        constraints: ["node.hostname == ${BLOCKTSA_NODE:?set Swarm node hostname}"]
+      restart_policy:
+        condition: any
+        delay: 5s
+      update_config:
+        parallelism: 1
+        order: stop-first
+        failure_action: rollback
+      resources:
+        limits:
+          memory: 768M
+      labels:
+        traefik.enable: "true"
+        traefik.swarm.network: traefik
+        traefik.http.routers.blocktsa.rule: Host(`blocktsa.com`)
+        traefik.http.routers.blocktsa.entrypoints: https
+        traefik.http.routers.blocktsa.tls: "true"
+        traefik.http.routers.blocktsa.tls.certresolver: cf
+        traefik.http.routers.blocktsa.observability.accesslogs: "false"
+        traefik.http.routers.blocktsa.observability.tracing: "false"
+        traefik.http.routers.blocktsa.service: blocktsa
+        traefik.http.routers.blocktsa-http.rule: Host(`blocktsa.com`)
+        traefik.http.routers.blocktsa-http.entrypoints: http
+        traefik.http.routers.blocktsa-http.middlewares: blocktsa-https
+        traefik.http.routers.blocktsa-http.service: blocktsa
+        traefik.http.routers.blocktsa-http.observability.accesslogs: "false"
+        traefik.http.routers.blocktsa-http.observability.tracing: "false"
+        traefik.http.middlewares.blocktsa-https.redirectscheme.scheme: https
+        traefik.http.middlewares.blocktsa-https.redirectscheme.permanent: "true"
+        traefik.http.services.blocktsa.loadbalancer.server.port: "8080"
+networks:
+  traefik:
+    external: true
+volumes:
+  data:
+    external: true
+    name: blocktsa_data
