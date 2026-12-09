@@ -33,7 +33,7 @@
     <div class="record-heading"><div><h2>Manifest {{.ID}}</h2><span class="record-summary">{{.Entries}} {{if eq .Entries 1}}entry{{else}}entries{{end}} · {{.Size}} bytes</span></div>
       <span class="record-state status {{if .Finalized}}settled{{end}}">{{.Status}}</span></div>
     <dl class="record-details">
-      <div><dt>SHA-512 hash</dt><dd>{{template "identifier" (identifier .Digest "SHA-512 hash" .ChainID)}}</dd></div>
+      <div><dt>SHA512</dt><dd>{{template "identifier" (identifier .Digest "SHA-512 hash" .ChainID)}}</dd></div>
       <div><dt>Transaction</dt><dd>{{if .Transaction}}{{template "identifier" (identifier .Transaction "transaction ID" .ChainID)}}{{else}}Awaiting broadcast{{end}}</dd></div>
       <div><dt>Block time</dt><dd>{{with .Timestamp}}{{template "date" .}}{{else}}Pending{{end}}</dd></div>
       <div><dt>Expires</dt><dd>{{with .Expires}}{{template "date" .}}{{else}}After finality{{end}}</dd></div>

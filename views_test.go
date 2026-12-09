@@ -36,7 +36,7 @@ func TestServerRenderedPagesAndPagination(t *testing.T) {
 		return w.Body.String()
 	}
 	first := get("/explorer")
-	for _, want := range []string{"Manifest 90<", "Manifest 52<", "/explorer?before=52", "0xAAAAAA...AAAAAA", "https://basescan.org/tx/" + txID, "/" + digest + "/manifest"} {
+	for _, want := range []string{"<dt>SHA512</dt>", "Manifest 90<", "Manifest 52<", "/explorer?before=52", "0xAAAAAA...AAAAAA", "https://basescan.org/tx/" + txID, "/" + digest + "/manifest"} {
 		if !strings.Contains(first, want) {
 			t.Fatal(want)
 		}
