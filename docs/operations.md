@@ -24,6 +24,10 @@ blocktsa serve --listen 127.0.0.1:8080
 
 Base mainnet defaults to chain 8453 and Base Sepolia to 84532. For another EVM network supply --chain NAME --chain-id ID --rpc HTTPS_URL --contract ADDRESS. The network needs canonical historical headers, receipts, contract code and safe/finalized tags for all verification stages. A network without finality tags keeps proofs unfinalized. Comma-separated RPC URLs provide failover. Each connection checks the expected chain ID. CLI `--service URL` selects the HTTP API for submit, status, download and stats.
 
+## Public deployment
+
+The public instance anchors on Base Mainnet (chain ID 8453) at `0xFDa80EDC71d61eC91D105e7DA11c72c6af8B90c2`. The [deployment receipt](https://basescan.org/tx/0x9d343da082a4c3fc604e99cea01a295bd721bd29ef41dbbe72ea57b8d8035412) records the creation transaction. Use this contract as the expected emitter when verifying public proofs.
+
 ## Configuration
 
 Precedence is defaults, JSON file named in BLOCKTSA_CONFIG, environment, flags. JSON keys are flag names with string values. For environment variables convert the flag name to uppercase, replace hyphens with underscores and prefix BLOCKTSA_. Examples are BLOCKTSA_CHAIN_ID and BLOCKTSA_TRUSTED_PROXIES. RPC credentials and signing secrets belong in private files or a secret manager.

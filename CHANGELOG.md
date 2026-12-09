@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.1
+
+Serve all seven documentation guides as accessible HTML, including the agent skill and API reference. Preserve direct downloads for agent tools and existing documentation URLs.
+
 ## 0.1.0
 
 Initial implementation of the canonical manifest protocol, local salted hashing, UTC minute batching, 48-hour deduplication, shared 15-call API allowance, durable EVM outbox, independent verification, portable proof bundles, operator CLI and public agent skill.

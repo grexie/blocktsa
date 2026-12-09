@@ -14,20 +14,6 @@ const $ = (s) => document.querySelector(s),
   path = location.pathname;
 for (const a of document.querySelectorAll("nav a"))
   if (a.pathname === path) a.setAttribute("aria-current", "page");
-try {
-  const theme = localStorage.getItem("theme");
-  if (theme) document.documentElement.dataset.theme = theme;
-} catch {}
-$("#theme").onclick = () => {
-  const v =
-    getComputedStyle(document.documentElement).colorScheme === "dark"
-      ? "light"
-      : "dark";
-  document.documentElement.dataset.theme = v;
-  try {
-    localStorage.setItem("theme", v);
-  } catch {}
-};
 const escapeText = (v) =>
   String(v ?? "").replace(
     /[&<>"']/g,
@@ -120,7 +106,7 @@ async function timestamp() {
     sourceUI() +
     '<details class="settings" id="options"><summary>Hashing options</summary><div class="options"><label class="field">Algorithm ' +
     algorithms +
-    '</label><label class="check"><input type="checkbox" id="private"> Private salted hash</label></div><p class="hint">A random salt makes predictable documents harder to guess.</p></details><p class="note" id="warning" hidden>Save your salt. You need it to verify this document.</p><div class="actionbar"><span class="privacy"><svg aria-hidden="true" width="14" height="16" viewBox="0 0 16 18" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3" y="7" width="10" height="8" rx="2"/><path d="M5 7V5a3 3 0 0 1 6 0v2"/></svg>Only the hash leaves your device.</span><button class="primary" id="submit">Create timestamp</button></div><div class="result" id="result" role="status"></div><div class="actions" id="links"></div></section><section class="terminal"><div class="terminal-head"><h2>From the terminal</h2><select id="syntax" aria-label="Command format"><option>CLI</option><option>curl</option></select></div><div class="command"><code id="snippet"></code><button class="copy" id="copy">Copy</button></div><div class="terminal-links"><a href="/documentation">Developer docs</a><a href="/SKILL.md">Agent skill</a></div></section>';
+    '</label><label class="check"><input type="checkbox" id="private"> Private salted hash</label></div><p class="hint">A random salt makes predictable documents harder to guess.</p></details><p class="note" id="warning" hidden>Save your salt. You need it to verify this document.</p><div class="actionbar"><span class="privacy"><svg aria-hidden="true" width="14" height="16" viewBox="0 0 16 18" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3" y="7" width="10" height="8" rx="2"/><path d="M5 7V5a3 3 0 0 1 6 0v2"/></svg>Only the hash leaves your device.</span><button class="primary" id="submit">Create timestamp</button></div><div class="result" id="result" role="status"></div><div class="actions" id="links"></div></section><section class="terminal"><div class="terminal-head"><h2>From the terminal</h2><select id="syntax" aria-label="Command format"><option>CLI</option><option>curl</option></select></div><div class="command"><code id="snippet"></code><button class="copy" id="copy">Copy</button></div><div class="terminal-links"><a href="/documentation">Developer docs</a><a href="/docs/agent-skill">Agent skill</a></div></section>';
   const snippet = $("#snippet");
   function command() {
     snippet.textContent =
@@ -480,59 +466,6 @@ async function statistics() {
       : '<p class="empty">No finalized transaction costs recorded.</p>') +
     "</div>";
 }
-function docs() {
-  main.innerHTML =
-    '<h1 class="page">Documentation.</h1><p class="intro">Implement the protocol, verify an archived proof or operate an independent instance.</p><div class="docs">' +
-    [
-      [
-        "/protocol",
-        "Manifest protocol",
-        "Canonical bytes, salted hashing, blockchain events and the portable proof format.",
-      ],
-      [
-        "/docs/api.md",
-        "API & client examples",
-        "Submit and verify with curl, Bash, Go, Python and JavaScript.",
-      ],
-      [
-        "/docs/operations.md",
-        "Self-hosting",
-        "Configure a wallet, deploy the contract, back up the database and recover the service.",
-      ],
-      [
-        "/docs/architecture.md",
-        "Architecture",
-        "Durable submissions, nonce recovery, finality and retention.",
-      ],
-      [
-        "/SKILL.md",
-        "AI agent skill",
-        "Download SKILL.md for automated timestamping and independent proof verification.",
-      ],
-      [
-        "/openapi.json",
-        "OpenAPI specification",
-        "Machine-readable routes, parameters and response models.",
-      ],
-      [
-        "/contract/BlockTSA.sol",
-        "Smart contract",
-        "Review the non-upgradeable event-only Solidity contract.",
-      ],
-    ]
-      .map(
-        ([href, name, desc]) =>
-          '<article class="card"><a href="' +
-          href +
-          '">' +
-          name +
-          " ↗</a><p>" +
-          desc +
-          "</p></article>",
-      )
-      .join("") +
-    "</div>";
-}
 function failure(e) {
   const p = document.createElement("p");
   p.className = "result";
@@ -546,7 +479,6 @@ Promise.resolve(
       "/verify": verify,
       "/explorer": list,
       "/statistics": statistics,
-      "/documentation": docs,
     }[path] || timestamp
   )(),
 ).catch(failure);

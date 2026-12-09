@@ -6,12 +6,13 @@
     <meta name="color-scheme" content="light dark" />
     <meta
       name="description"
-      content="Create and independently verify a timestamp for a document. Free and open source."
+      content="{{.Description}}"
     />
     <link rel="icon" href="/mark.svg" />
     <link rel="stylesheet" href="/style.css" />
-    <script defer src="/app.js"></script>
-    <title>BlockTSA — Time passes. Proof remains.</title>
+    <script defer src="/theme.js"></script>
+    {{if not .Docs}}<script defer src="/app.js"></script>{{end}}
+    <title>{{.Title}}</title>
   </head>
   <body>
     <a class="skip" href="#main">Skip to content</a>
@@ -23,7 +24,7 @@
         <nav aria-label="Primary">
           <a href="/">Timestamp</a><a href="/verify">Verify</a
           ><a href="/explorer">Explorer</a><a href="/statistics">Statistics</a
-          ><a href="/documentation">Docs</a>
+          ><a href="/documentation" {{if .Docs}}aria-current="page"{{end}}>Docs</a>
         </nav>
         <div class="end">
           <a
@@ -50,19 +51,33 @@
         </div>
       </div>
     </header>
-    <main id="main"></main>
+    <main id="main">
+      {{if .Docs}}{{if .Page}}
+      <div class="guide-layout">
+        <aside aria-label="Documentation sections"><a class="doc-home" href="/documentation">Documentation</a>
+        <ul>{{range .Pages}}<li><a href="{{.URL}}" {{if eq .URL $.Page.URL}}aria-current="page"{{end}}>{{.Name}}</a></li>{{end}}</ul></aside>
+        <article class="guide"><h1>{{.Page.Name}}</h1>
+          {{if .Page.Raw}}<p class="source-link"><a href="{{.Page.Raw}}">{{.Page.RawLabel}}</a></p>{{end}}
+          {{if .Page.Body}}{{.Page.Body}}{{end}}
+          {{if .Page.Operations}}<dl class="routes">{{range .Page.Operations}}<dt><code>{{.Method}} {{.Path}}</code></dt><dd>{{.Summary}}</dd>{{end}}</dl>{{end}}
+          {{if .Page.Code}}<pre><code>{{.Page.Code}}</code></pre>{{end}}
+        </article>
+      </div>{{else}}
+      <h1 class="page">Documentation</h1><p class="intro">{{.Description}}</p><div class="docs">
+      {{range .Pages}}<article><a href="{{.URL}}">{{.Name}}</a><p>{{.Description}}</p></article>{{end}}</div>
+      {{end}}{{end}}
+    </main>
     <footer>
       <div>
         <strong>BlockTSA</strong><span>Time passes. Proof remains.</span>
       </div>
       <div>
-        <a href="/protocol">Protocol</a><a href="/openapi.json">OpenAPI</a
-        ><a href="/SKILL.md">Agent skill</a>
+        <a href="/protocol">Protocol</a><a href="/docs/openapi">OpenAPI</a
+        ><a href="/docs/agent-skill">Agent skill</a>
       </div>
     </footer>
-    <noscript
+    {{if not .Docs}}<noscript
       >Use the BlockTSA CLI or enable JavaScript to process documents
-      locally.</noscript
-    >
+      locally.</noscript>{{end}}
   </body>
 </html>

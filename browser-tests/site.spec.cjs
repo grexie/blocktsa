@@ -34,7 +34,7 @@ test("responsive pages and themes", async ({ page }, info) => {
     ["/verify", "Verify a proof."],
     ["/explorer", "Manifest explorer."],
     ["/statistics", "Service statistics."],
-    ["/documentation", "Documentation."],
+    ["/documentation", "Documentation"],
   ]) {
     await page.goto(path);
     await expect(
@@ -112,4 +112,27 @@ test("bounded large-file hashing agrees with Node SHA-256", async ({
   );
   await page.getByRole("button", { name: "Create timestamp" }).click();
   expect((await r).url()).toBe("http://127.0.0.1:18931/submit/0x" + expected);
+});
+
+test("documentation guides render without JavaScript", async ({ browser }, info) => {
+  const page = await browser.newPage({ javaScriptEnabled: false, viewport: { width: 390, height: 844 } });
+  await page.goto("http://127.0.0.1:18931/documentation");
+  const guides = await page.locator("main article a").evaluateAll(links => links.map(link => [link.href, link.textContent]));
+  expect(guides).toHaveLength(7);
+  for (const [url, title] of guides) {
+    const response = await page.goto(url);
+    expect(response.headers()["content-type"]).toMatch(/^text\/html/);
+    await expect(page.getByRole("heading", { name: title, exact: true })).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  }
+  await page.goto("http://127.0.0.1:18931/docs/api.md");
+  await expect(page.locator("article table")).toBeVisible();
+  await expect(page.getByRole("heading", {name: "Bash and curl"})).toBeVisible();
+  await page.screenshot({path: info.outputPath("mobile-api.png")});
+  await page.setViewportSize({width: 1360, height: 900});
+  await page.emulateMedia({colorScheme:"dark"});
+  await page.screenshot({path: info.outputPath("desktop-dark-api.png")});
+  expect((await page.request.get("http://127.0.0.1:18931/SKILL.md")).headers()["content-type"]).toContain("text/markdown");
+  expect((await page.request.get("http://127.0.0.1:18931/openapi.json")).headers()["content-type"]).toContain("application/json");
+  await page.close();
 });

@@ -706,3 +706,25 @@ footer strong {
     margin-top: 21px;
   }
 }
+
+.guide-layout { display: grid; grid-template-columns: 175px minmax(0, 1fr); gap: 48px; margin: 48px 0 24px; }
+.guide-layout aside { font-size: 14px; align-self: start; }
+.doc-home { color: var(--ink); font-weight: 650; text-decoration: none; }
+.guide-layout aside ul { padding: 0; margin: 14px 0; list-style: none; }
+.guide-layout aside li a { display: block; padding: 7px 0; text-decoration: none; color: var(--muted); }
+.guide-layout aside [aria-current] { color: var(--blue); font-weight: 600; }
+.guide { min-width: 0; max-width: 73ch; font-size: 16px; line-height: 1.65; overflow-wrap: anywhere; }
+.guide h1 { font-size: clamp(32px, 4vw, 46px); line-height: 1.08; letter-spacing: -.05em; }
+.guide h2 { margin: 1.65em 0 .45em; font-size: 23px; letter-spacing: -.035em; }
+.guide p, .guide ol { margin: 1em 0; }
+.guide li + li { margin-top: .6em; }
+.guide .source-link { font-size: 14px; }
+.guide pre { padding: 18px; border-radius: 12px; background: var(--code); line-height: 1.55; }
+.guide table { display: block; max-width: 100%; overflow-x: auto; border-collapse: collapse; text-align: left; font-size: 14px; }
+.guide th, .guide td { border-bottom: 1px solid var(--line); padding: 9px 12px 9px 0; vertical-align: top; }
+.guide .routes dt { margin-top: 16px; font-weight: 650; }
+.guide .routes dd { margin: 2px 0 0; color: var(--muted); }
+@media (max-width: 720px) {
+  .guide-layout { grid-template-columns: minmax(0, 1fr); gap: 22px; margin-top: 26px; }
+  .guide-layout aside ul { display: none; }
+}

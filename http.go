@@ -21,7 +21,7 @@ import (
 	bolt "go.etcd.io/bbolt"
 )
 
-//go:embed web/* docs/* PROTOCOL.md skills/blocktsa/SKILL.md
+//go:embed templates/* web/* docs/* PROTOCOL.md skills/blocktsa/SKILL.md
 var site embed.FS
 
 func writeJSON(w http.ResponseWriter, n int, v any) {
@@ -89,7 +89,7 @@ func retryAfter(w http.ResponseWriter) {
 }
 func apiPath(path string) bool {
 	switch path {
-	case "/stats", "/manifests", "/healthz", "/readyz", "/openapi.json":
+	case "/stats", "/manifests", "/healthz", "/readyz", "/openapi.json", "/docs/openapi.json":
 		return true
 	}
 	return strings.HasPrefix(path, "/submit/") || strings.HasSuffix(path, "/manifest") || strings.HasSuffix(path, "/status")
@@ -235,25 +235,23 @@ func handler(s *Store) http.Handler {
 			}
 			writeJSON(w, 200, ms)
 			return
-		case "/", "/verify", "/explorer", "/statistics", "/documentation":
-			serveEmbedded(w, "web/index.html", "text/html; charset=utf-8")
+		case "/", "/index.html", "/verify", "/explorer", "/statistics":
+			sendPage(w, appPage)
 			return
-		case "/openapi.json":
+		case "/openapi.json", "/docs/openapi.json":
 			serveEmbedded(w, "docs/openapi.json", "application/json")
 			return
 		case "/SKILL.md", "/skills/blocktsa/SKILL.md":
 			w.Header().Set("Content-Disposition", "inline; filename=SKILL.md")
 			serveEmbedded(w, "skills/blocktsa/SKILL.md", "text/markdown; charset=utf-8")
 			return
-		case "/protocol":
-			serveEmbedded(w, "PROTOCOL.md", "text/plain; charset=utf-8")
+		case "/PROTOCOL.md":
+			serveEmbedded(w, "PROTOCOL.md", "text/markdown; charset=utf-8")
 			return
 		}
-		if strings.HasPrefix(path, "/docs/") {
-			if _, e := fs.Stat(site, path[1:]); e == nil {
-				serveEmbedded(w, path[1:], "text/plain; charset=utf-8")
-				return
-			}
+		if page, ok := docPages[path]; ok {
+			sendPage(w, page)
+			return
 		}
 		if strings.HasPrefix(path, "/contract/") {
 			if f, e := contractFiles.ReadFile(path[1:]); e == nil {

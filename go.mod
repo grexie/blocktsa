@@ -4,6 +4,7 @@ go 1.27.0
 
 require (
 	github.com/ethereum/go-ethereum v1.17.11
+	github.com/russross/blackfriday/v2 v2.1.0
 	go.etcd.io/bbolt v1.5.1
 )
 
@@ -84,7 +85,6 @@ require (
 	github.com/quic-go/webtransport-go v0.11.1 // indirect
 	github.com/rogpeppe/go-internal v1.14.1 // indirect
 	github.com/rs/cors v1.7.0 // indirect
-	github.com/russross/blackfriday/v2 v2.1.0 // indirect
 	github.com/supranational/blst v0.3.16 // indirect
 	github.com/syndtr/goleveldb v1.0.1-0.20210819022825-2ae1ddf74ef7 // indirect
 	github.com/urfave/cli/v2 v2.27.5 // indirect
