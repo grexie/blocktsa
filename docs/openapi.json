@@ -967,9 +967,31 @@
                 },
                 "costWei": {
                   "type": "string"
+                },
+                "costEth": {
+                  "type": "string",
+                  "pattern": "^[0-9]+\\.[0-9]{9}$",
+                  "description": "ETH rounded to the nearest gwei."
+                },
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "deployment",
+                    "anchor"
+                  ]
+                },
+                "finalized": {
+                  "type": "boolean"
                 }
               },
-              "required": []
+              "required": [
+                "transaction",
+                "timestamp",
+                "costWei",
+                "costEth",
+                "kind",
+                "finalized"
+              ]
             }
           },
           "anchoring": {
@@ -978,6 +1000,21 @@
               "active",
               "paused"
             ]
+          },
+          "dailyEth": {
+            "type": "string",
+            "pattern": "^[0-9]+\\.[0-9]{9}$",
+            "description": "ETH rounded to the nearest gwei."
+          },
+          "monthlyEth": {
+            "type": "string",
+            "pattern": "^[0-9]+\\.[0-9]{9}$",
+            "description": "ETH rounded to the nearest gwei."
+          },
+          "annualEth": {
+            "type": "string",
+            "pattern": "^[0-9]+\\.[0-9]{9}$",
+            "description": "ETH rounded to the nearest gwei."
           }
         },
         "required": []

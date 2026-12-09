@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math/big"
 	"os"
 	"path/filepath"
 	"time"
@@ -62,18 +63,19 @@ type Status struct {
 	Manifests   []Manifest `json:"manifests"`
 }
 type Job struct {
-	ScanFrom   uint64
-	Reserve    int64
-	Signed     []byte
-	Hashes     []string
-	Nonce      uint64
-	LastSigned time.Time
-	Attempts   int
-	Due        int64
-	Observed   bool
+	IncludedFee *includedCost `json:",omitempty"`
+	ScanFrom    uint64
+	Reserve     int64
+	Signed      []byte
+	Hashes      []string
+	Nonce       uint64
+	LastSigned  time.Time
+	Attempts    int
+	Due         int64
+	Observed    bool
 }
 
-var buckets = []string{"pending", "fifo", "windows", "bytes", "meta", "doc", "digest", "rates", "requests", "expiry", "jobs", "due", "settings", "stats", "costs", "recent"}
+var buckets = []string{"pending", "fifo", "windows", "bytes", "meta", "doc", "digest", "rates", "requests", "expiry", "jobs", "due", "settings", "stats", "costs", "recent", "included-fees"}
 
 func openStore(c Config) (*Store, error) {
 	if e := os.MkdirAll(filepath.Dir(c.DB), 0700); e != nil {
@@ -478,16 +480,28 @@ func (s *Store) Stats(now time.Time) (map[string]any, error) {
 		if n := counter(t, "generated"); n > 0 {
 			v["averageManifestBytes"] = float64(counter(t, "manifestBytes")) / float64(n)
 		}
-		for _, p := range []struct{ k, layout string }{{"dailyWei", "2006-01-02"}, {"monthlyWei", "2006-01"}, {"annualWei", "2006"}} {
-			v[p.k] = amount(bucket(t, "costs"), now.UTC().Format(p.layout)).String()
+		deployment, err := storedDeployment(t)
+		if err != nil {
+			return err
 		}
-		recent := []json.RawMessage{}
-		c := bucket(t, "recent").Cursor()
-		for k, b := c.Last(); k != nil && len(recent) < 12; k, b = c.Prev() {
-			recent = append(recent, bytes.Clone(b))
+		for _, p := range []struct{ name, layout string }{{"daily", "2006-01-02"}, {"monthly", "2006-01"}, {"annual", "2006"}} {
+			key := now.UTC().Format(p.layout)
+			b := bucket(t, "costs")
+			total := amount(b, key)
+			total.Add(total, amount(b, "included:"+key))
+			if deployment != nil && deployment.Timestamp.UTC().Format(p.layout) == key {
+				value, ok := new(big.Int).SetString(deployment.Wei, 10)
+				if !ok || value.Sign() < 0 {
+					return errors.New("invalid deployment cost")
+				}
+				total.Add(total, value)
+			}
+			v[p.name+"Wei"] = total.String()
+			v[p.name+"Eth"] = displayETH(total)
 		}
+		recent, err := recentFees(t, deployment)
 		v["recentCosts"] = recent
-		return nil
+		return err
 	})
 	return v, e
 }

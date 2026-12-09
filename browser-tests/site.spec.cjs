@@ -162,6 +162,9 @@ test("an open statistics page receives a submission and reconnects", async ({ pa
   await page.goto("/statistics");
   const count = page.locator("#metric-accepted");
   await expect(page.getByRole("status")).toHaveText("Live updates connected");
+  for (const period of ["daily", "monthly", "annual"]) {
+    await expect(page.locator("#metric-" + period + "Eth")).toHaveText(/^\d+\.\d{9}$/);
+  }
   const before = Number((await count.textContent()).replaceAll(",", ""));
   const hash = createHash("sha256").update("statistics browser test").digest("hex");
   const submitted = await page.request.post("/submit/0x" + hash);

@@ -522,9 +522,9 @@ function statistics() {
     databaseBytes: "Database bytes",
     uptimeSeconds: "Uptime (seconds)",
     nextBatchAt: "Next batch (UTC)",
-    dailyWei: "Daily spend (wei)",
-    monthlyWei: "Monthly spend (wei)",
-    annualWei: "Annual spend (wei)",
+    dailyEth: "Daily spend (ETH)",
+    monthlyEth: "Monthly spend (ETH)",
+    annualEth: "Annual spend (ETH)",
   };
   main.innerHTML =
     '<h1 class="page">Service statistics.</h1><p class="intro" id="network"></p>' +
@@ -540,7 +540,7 @@ function statistics() {
           '">—</strong></article>',
       )
       .join("") +
-    '</section><h2>Recent transaction costs</h2><div class="list" id="costs"></div>';
+    '</section><h2>Recent transaction costs</h2><p class="hint">Spend includes contract deployment and manifest anchors from the moment they are mined. UTC period totals are rounded to the nearest gwei.</p><div class="list" id="costs"></div>';
 
   const connection = $("#connection");
   let lastCosts;
@@ -569,8 +569,14 @@ function statistics() {
           .map(
             (r) =>
               "<article><p>" +
-              escapeText(r.costWei) +
-              " wei · " +
+              (r.kind === "deployment"
+                ? "Contract deployment"
+                : "Manifest anchor") +
+              " · " +
+              escapeText(r.costEth) +
+              " ETH · " +
+              (r.finalized ? "Finalized" : "Included") +
+              " · " +
               escapeText(r.timestamp) +
               '</p><p class="digest">' +
               identifier(
@@ -581,7 +587,7 @@ function statistics() {
               "</p></article>",
           )
           .join("")
-      : '<p class="empty">No finalized transaction costs recorded.</p>';
+      : '<p class="empty">No transaction fees recorded yet.</p>';
   }
   watchView(() => "/stats/events", display, connection);
 }

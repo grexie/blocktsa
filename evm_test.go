@@ -103,6 +103,25 @@ func TestLocalLifecycle(t *testing.T) {
 	ec, e := ethclient.Dial(c.RPC)
 	must(t, e)
 	defer ec.Close()
+	// Identify the local creation transaction and verify it through the reporting path.
+	head, err := ec.BlockNumber(ctx)
+	must(t, err)
+	for height := uint64(1); height <= head && ch.cfg.DeploymentTx == ""; height++ {
+		block, err := ec.BlockByNumber(ctx, new(big.Int).SetUint64(height))
+		must(t, err)
+		for _, tx := range block.Transactions() {
+			if tx.To() == nil {
+				ch.cfg.DeploymentTx = tx.Hash().Hex()
+				break
+			}
+		}
+	}
+	creation, err := ch.deploymentCost(ctx, ec)
+	must(t, err)
+	if creation == nil || creation.Kind != "deployment" || creation.Wei == "0" || creation.Transaction != ch.cfg.DeploymentTx {
+		t.Fatal(creation)
+	}
+
 	// Forward the first broadcast, then lose the RPC acknowledgement.
 	unreliable := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, err := io.ReadAll(r.Body)

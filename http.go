@@ -372,6 +372,14 @@ func serve(ctx context.Context, c Config) error {
 	defer func() { cancel(); wg.Wait() }()
 	wg.Add(3)
 	go func() { defer wg.Done(); s.streamUpdates(ctx) }()
+	if c.DeploymentTx != "" {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			reader := Chain{cfg: c}
+			reader.trackDeployment(ctx, s)
+		}()
+	}
 	go func() {
 		defer wg.Done()
 		if err := s.Batch(time.Now()); err != nil {

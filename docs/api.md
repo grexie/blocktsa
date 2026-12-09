@@ -20,6 +20,8 @@ A 512-bit digest can identify both a document and a manifest. Digest matches tak
 
 Status distinguishes pending, batched, broadcast, included, safe, finalized and retrying. `windowStart` and `windowEnd` are UTC collation boundaries. `createdAt` is the collation time. `timestamp` comes from the inclusion block. Only finalized records have `expiresAt`. Compare the ETag before downloading identical bytes. On 429 honor Retry-After (seconds). A 503 signals unavailable capacity or a storage issue. Clients should retain the digest locally when a POST has an ambiguous result and query status before retrying.
 
+Spend covers the current UTC day, month and year. The service adds the verified deployment fee and mined anchor fees in exact wei, then rounds each total to the nearest gwei. `dailyEth`, `monthlyEth` and `annualEth` are decimal ETH strings with nine fractional digits. The corresponding `Wei` fields preserve the exact amounts. Each recent cost includes `costEth`, `costWei`, a transaction hash, its block time, its kind (deployment or anchor), and a finality flag.
+
 Opening or reconnecting a statistics or manifest stream counts as one API request. Individual events travel over that connection. Each connection receives an initial snapshot. Manifest streams publish when their selected page changes. Statistics streams also publish clock updates. Use `curl -N https://blocktsa.com/stats/events` to watch from a terminal. Both endpoints share the limit of four simultaneous streams per IP and 48 per instance.
 
 ## Bash and curl

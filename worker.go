@@ -115,10 +115,11 @@ func (s *Store) settle(j Job, m Manifest, ev Evidence, cost *big.Int, now time.T
 	return s.updateManifest(func(t *bolt.Tx) error {
 		stamp := time.Unix(int64(ev.Header.Time), 0).UTC()
 		b := bucket(t, "costs")
-		for _, f := range []string{"2006-01-02", "2006-01", "2006"} {
-			if e := changeAmount(b, stamp.Format(f), cost); e != nil {
-				return e
-			}
+		if e := setIncludedCost(t, &j, m.ID, nil); e != nil {
+			return e
+		}
+		if e := updatePeriodCosts(b, "", stamp, cost); e != nil {
+			return e
 		}
 		if e := changeAmount(b, "reserved", big.NewInt(-j.Reserve)); e != nil {
 			return e
@@ -128,7 +129,7 @@ func (s *Store) settle(j Job, m Manifest, ev Evidence, cost *big.Int, now time.T
 		if e != nil {
 			return e
 		}
-		if e = putJSON(recent, u64(seq), map[string]any{"transaction": ev.Receipt.TxHash.Hex(), "timestamp": stamp, "costWei": cost.String()}); e != nil {
+		if e = putJSON(recent, u64(seq), receiptCost{Transaction: ev.Receipt.TxHash.Hex(), Timestamp: stamp, Wei: cost.String(), Finalized: true}); e != nil {
 			return e
 		}
 		if seq > 32 {
@@ -225,16 +226,32 @@ func (ch *Chain) step(ctx context.Context, c *ethclient.Client, s *Store, id uin
 			m.BlockNumber = ev.Header.Number.Uint64()
 			m.BlockHash = ev.Header.Hash().Hex()
 			m.Status = ev.State
+		} else {
+			clearInclusion(&m)
+			m.Status = "retrying"
+			m.Transaction = ev.Receipt.TxHash.Hex()
 		}
-		if ev.State == "finalized" {
-			cost, e := observedCost(ctx, c, ev.Receipt)
-			if e != nil {
-				return e
+		fee := j.IncludedFee
+		if fee == nil || fee.Transaction != ev.Receipt.TxHash.Hex() || fee.BlockHash != ev.Receipt.BlockHash.Hex() {
+			value, err := observedCost(ctx, c, ev.Receipt)
+			if err != nil {
+				return err
 			}
-			return s.settle(j, m, ev, cost, now)
+			fee = &includedCost{receiptCost: receiptCost{Transaction: ev.Receipt.TxHash.Hex(), Timestamp: time.Unix(int64(ev.Header.Time), 0).UTC(), Wei: value.String()}, BlockHash: ev.Receipt.BlockHash.Hex()}
+		}
+		m.Cost = fee.Wei
+		if ev.State == "finalized" {
+			value, ok := new(big.Int).SetString(fee.Wei, 10)
+			if !ok || value.Sign() < 0 {
+				return errors.New("invalid receipt cost")
+			}
+			return s.settle(j, m, ev, value, now)
 		}
 		j.Attempts = 0
 		return s.updateManifest(func(t *bolt.Tx) error {
+			if e := setIncludedCost(t, &j, m.ID, fee); e != nil {
+				return e
+			}
 			if ev.Receipt.Status == 1 && !j.Observed {
 				if e := add(t, "anchored", 1); e != nil {
 					return e
@@ -244,10 +261,15 @@ func (ch *Chain) step(ctx context.Context, c *ethclient.Client, s *Store, id uin
 			return saveJob(t, j, m, now.Add(8*time.Second))
 		})
 	}
-	if m.Timestamp != nil {
+	if m.Timestamp != nil || j.IncludedFee != nil {
 		clearInclusion(&m)
 		m.Status = "broadcast"
-		return s.record(j, m, now)
+		return s.updateManifest(func(t *bolt.Tx) error {
+			if err := setIncludedCost(t, &j, m.ID, nil); err != nil {
+				return err
+			}
+			return saveJob(t, j, m, now)
+		})
 	}
 	var signed *types.Transaction
 	if len(j.Signed) > 0 {

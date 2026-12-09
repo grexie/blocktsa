@@ -203,44 +203,31 @@ type Evidence struct {
 	Receipt *types.Receipt
 }
 
-func inspect(ctx context.Context, c *ethclient.Client, addr common.Address, d []byte, tx common.Hash) (Evidence, error) {
+func canonicalReceipt(ctx context.Context, c *ethclient.Client, tx common.Hash) (Evidence, *types.Transaction, error) {
 	var ev Evidence
 	r, e := c.TransactionReceipt(ctx, tx)
 	if e != nil {
-		return ev, e
+		return ev, nil, e
 	}
 	if r.TxHash != tx || r.BlockNumber == nil {
-		return ev, errors.New("receipt identity mismatch")
+		return ev, nil, errors.New("receipt identity mismatch")
 	}
 	h, e := c.HeaderByNumber(ctx, r.BlockNumber)
 	if e != nil {
-		return ev, e
+		return ev, nil, e
 	}
 	if h.Hash() != r.BlockHash {
-		return ev, ethereum.NotFound
+		return ev, nil, ethereum.NotFound
 	}
 	member, e := c.TransactionInBlock(ctx, r.BlockHash, r.TransactionIndex)
 	if e != nil {
-		return ev, e
+		return ev, nil, e
 	}
 	if member.Hash() != tx {
-		return ev, errors.New("transaction absent from canonical block")
+		return ev, nil, errors.New("transaction absent from canonical block")
 	}
 	ev = Evidence{State: "included", Header: h, Receipt: r}
-	if r.Status == 1 {
-		if e = checkCode(ctx, c, addr, r.BlockNumber); e != nil {
-			return ev, e
-		}
-		for _, l := range r.Logs {
-			if !l.Removed && l.Address == addr && l.TxHash == tx && l.BlockHash == r.BlockHash && len(l.Data) == 0 && len(l.Topics) == 3 && l.Topics[0] == eventTopic && bytes.Equal(l.Topics[1][:], d[:32]) && bytes.Equal(l.Topics[2][:], d[32:]) {
-				ev.Log = l
-				break
-			}
-		}
-		if ev.Log == nil {
-			return ev, errors.New("matching commitment event absent")
-		}
-	}
+
 	for _, level := range []struct {
 		tag   rpc.BlockNumber
 		state string
@@ -249,17 +236,39 @@ func inspect(ctx context.Context, c *ethclient.Client, addr common.Address, d []
 		if e == nil && tag.Number.Cmp(h.Number) >= 0 {
 			again, e := c.HeaderByNumber(ctx, h.Number)
 			if e != nil {
-				return ev, e
+				return ev, nil, e
 			}
 			if again.Hash() != h.Hash() {
-				return ev, ethereum.NotFound
+				return ev, nil, ethereum.NotFound
 			}
 			ev.State = level.state
 			break
 		}
 	}
+	return ev, member, nil
+}
+func inspect(ctx context.Context, c *ethclient.Client, addr common.Address, d []byte, tx common.Hash) (Evidence, error) {
+	ev, _, e := canonicalReceipt(ctx, c, tx)
+	if e != nil {
+		return ev, e
+	}
+	if ev.Receipt.Status == 1 {
+		if e = checkCode(ctx, c, addr, ev.Receipt.BlockNumber); e != nil {
+			return ev, e
+		}
+		for _, l := range ev.Receipt.Logs {
+			if !l.Removed && l.Address == addr && l.TxHash == tx && l.BlockHash == ev.Receipt.BlockHash && len(l.Data) == 0 && len(l.Topics) == 3 && l.Topics[0] == eventTopic && bytes.Equal(l.Topics[1][:], d[:32]) && bytes.Equal(l.Topics[2][:], d[32:]) {
+				ev.Log = l
+				break
+			}
+		}
+		if ev.Log == nil {
+			return ev, errors.New("matching commitment event absent")
+		}
+	}
 	return ev, nil
 }
+
 func observedCost(ctx context.Context, c *ethclient.Client, r *types.Receipt) (*big.Int, error) {
 	if r.EffectiveGasPrice == nil {
 		return nil, errors.New("receipt lacks effective gas price")

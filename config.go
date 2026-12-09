@@ -12,6 +12,7 @@ import (
 )
 
 type Config struct {
+	DeploymentTx                                                             string
 	Cloudflare                                                               string
 	AnchorMode                                                               string
 	DB, Listen, Network, RPC, Contract, Service, Wallet, PasswordFile, Proxy string
@@ -31,6 +32,7 @@ func configuration(args []string) (Config, []string, error) {
 	f.StringVar(&c.Listen, "listen", c.Listen, "HTTP listen address")
 	f.StringVar(&c.Network, "chain", c.Network, "base, base-sepolia or custom name")
 	f.StringVar(&c.RPC, "rpc", c.RPC, "comma-separated HTTP RPC endpoints")
+	f.StringVar(&c.DeploymentTx, "deployment-tx", "", "contract creation transaction to include in spend totals")
 	f.StringVar(&c.Contract, "contract", "", "trusted deployed contract address")
 	f.StringVar(&c.Service, "service", c.Service, "API base URL")
 	f.StringVar(&c.Wallet, "wallet", c.Wallet, "encrypted keystore directory")
@@ -109,6 +111,16 @@ func configuration(args []string) (Config, []string, error) {
 	}
 	if (c.AnchorMode != "active" && c.AnchorMode != "paused") || c.ChainID <= 0 || c.Batch < 1 || c.Batch > 10000 || c.Queue < 1 || c.PerIP < 1 || c.Global < 1 || c.Global > 100000 || c.IPv6Bits < 1 || c.IPv6Bits > 128 || c.RetentionDays < 1 || c.RetentionDays > 36500 || c.MaxFee <= 0 || c.ExtraFee < 0 || c.ExtraFee >= c.MaxFee || c.DayFee <= 0 || c.MonthFee <= 0 || c.MaxDB < 1048576 {
 		return c, nil, errors.New("configuration limit out of range")
+	}
+	if c.DeploymentTx != "" {
+		raw, err := parseHash(c.DeploymentTx)
+		if err != nil || len(raw) != 32 {
+			return c, nil, errors.New("invalid deployment transaction hash")
+		}
+		c.DeploymentTx = external(raw)
+		if _, err := contractAddr(c); err != nil {
+			return c, nil, err
+		}
 	}
 	for _, list := range []string{c.Proxy, c.Cloudflare} {
 		if _, e := prefixes(list); e != nil {
