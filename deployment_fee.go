@@ -72,7 +72,7 @@ func (ch *Chain) trackDeployment(ctx context.Context, s *Store) {
 				if old == nil && next == nil || old != nil && next != nil && *old == *next {
 					return nil
 				}
-				return s.updateManifest(func(t *bolt.Tx) error {
+				return s.updateBatch(func(t *bolt.Tx) error {
 					b := bucket(t, "settings")
 					if next == nil {
 						return b.Delete([]byte(deploymentFeeKey))

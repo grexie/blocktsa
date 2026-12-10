@@ -34,7 +34,7 @@ test("responsive pages and themes", async ({ page }, info) => {
   }
   for (const [path, heading] of [
     ["/verify", "Verify a proof."],
-    ["/explorer", "Manifest explorer."],
+    ["/explorer", "Merkle batch explorer."],
     ["/statistics", "Service statistics."],
     ["/documentation", "Documentation"],
   ]) {
@@ -49,7 +49,7 @@ test("salted proof file verifies text, file and hash independently", async ({
 }, info) => {
   const explorerPage = await page.context().newPage();
   await explorerPage.goto("/explorer");
-  await expect(explorerPage.getByText("No retained manifests.")).toBeVisible();
+  await expect(explorerPage.getByText("No retained Merkle batches.")).toBeVisible();
   const requests = [];
   page.on("request", (r) => {
     if (r.url().includes("/submit/"))
@@ -67,7 +67,7 @@ test("salted proof file verifies text, file and hash independently", async ({
   await btn.click();
   const dl = await download;
   const file = await dl.path();
-  expect(dl.suggestedFilename()).toMatch(/\.proof$/);
+  expect(dl.suggestedFilename()).toMatch(/\.txt$/);
   const bytes = await readFile(file);
   const lines = bytes.toString().trimEnd().split("\n");
   expect(lines.shift()).toBe("--- BEGIN BLOCKTSA PROOF ---");
@@ -75,7 +75,8 @@ test("salted proof file verifies text, file and hash independently", async ({
   expect(lines.slice(0,-1).every(line => line.length === 80)).toBe(true);
   expect(lines.at(-1).length).toBeLessThanOrEqual(80);
   const p = JSON.parse(gunzipSync(Buffer.from(lines.join(""), "base64")));
-  expect(p.sha512sum).toBe(createHash("sha512").update(p.manifest).digest("hex"));
+  expect(p.commitmentAlgorithm).toBe("blocktsa-merkle-sha512-v1");
+  expect(p.merkleProof).toEqual([]);
   expect(p.chain).toBe("local");
   expect(p.chainId).toBe(1337);
   expect(p.contract).toMatch(/^0x[0-9a-f]{40}$/i);
@@ -90,11 +91,12 @@ test("salted proof file verifies text, file and hash independently", async ({
     { url: "http://127.0.0.1:18931/submit/0x" + hash, body: null },
   ]);
   expect(p.documentHash).toBe("0x" + hash);
+  expect(p.merkleRoot).toBe("0x" + createHash("sha512").update(Buffer.from("0002" + hash, "hex")).digest("hex"));
   const card = explorerPage.locator("#list article").first();
   await expect(card.locator(".status")).toHaveText("finalized", {timeout: 60000});
   await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
   await explorerPage.bringToFront();
-  for (const [label, value] of [["SHA-512 hash", "0x"+p.sha512sum], ["transaction ID", p.transaction]]) {
+  for (const [label, value] of [["Merkle root", p.merkleRoot], ["transaction ID", p.transaction]]) {
     const short = "0x" + value.slice(2, 8).toUpperCase() + "..." + value.slice(-6).toUpperCase();
     await expect(card.getByText(short, {exact: true})).toBeVisible();
     const button = card.getByRole("button", {name: "Copy full " + label});
@@ -116,7 +118,7 @@ test("salted proof file verifies text, file and hash independently", async ({
   await expect(page.locator(".steps .passed")).toHaveCount(6);
   await page.getByLabel("Original text").fill("changed");
   await page.getByRole("button", { name: "Verify proof" }).click();
-  await expect(page.getByRole("status")).toContainText("absent");
+  await expect(page.getByRole("status")).toContainText("differs from the proof");
   await page.getByRole("button", {name:"File",exact:true}).click();
   await page.getByLabel("Original document").setInputFiles({name:"original.txt",mimeType:"text/plain",buffer:Buffer.from("browser proof vector")});
   await page.getByRole("button", {name:"Verify proof"}).click();
@@ -125,7 +127,7 @@ test("salted proof file verifies text, file and hash independently", async ({
   const field = page.getByLabel("Document hash");
   await expect(field).toHaveValue(p.documentHash);
   await field.fill("0x"+"01".repeat(32));
-  const upload = {name:"saved.proof",mimeType:"text/plain",buffer:bytes};
+  const upload = {name:"saved.txt",mimeType:"text/plain",buffer:bytes};
   await page.getByLabel("Proof file",{exact:true}).setInputFiles(upload);
   await expect(page.getByRole("status")).toContainText("loaded");
   await expect(field).toHaveValue("0x"+"01".repeat(32));
@@ -141,10 +143,10 @@ test("salted proof file verifies text, file and hash independently", async ({
   });
   await page.getByRole("button", {name:"Verify proof"}).click();
   await expect(page.getByRole("status")).toContainText("Safe · blockchain time");
-  const bad={...p,sha512sum:"0".repeat(128)};
+  const bad={...p,merkleRoot:"0x"+"0".repeat(128)};
   const wrapped=gzipSync(JSON.stringify(bad)).toString("base64").match(/.{1,80}/g);
   await page.getByLabel("Proof file",{exact:true}).setInputFiles({...upload,buffer:Buffer.from(["--- BEGIN BLOCKTSA PROOF ---",...wrapped,"--- END BLOCKTSA PROOF ---",""].join("\n"))});
-  await expect(page.getByRole("status")).toContainText("checksum mismatch");
+  await expect(page.getByRole("status")).toContainText("Merkle root mismatch");
   await expect(page.getByRole("button",{name:"Verify proof"})).toBeDisabled();
   const original=info.outputPath("original.txt");
   await writeFile(original,"browser proof vector");
@@ -226,7 +228,7 @@ test("an open statistics page receives a submission and reconnects", async ({ pa
   expect(snapshotReads).toEqual([]);
 });
 
-test("statistics and retained manifest cards work with JavaScript disabled", async ({ browser }, info) => {
+test("statistics and retained batch cards work with JavaScript disabled", async ({ browser }, info) => {
   const context = await browser.newContext({javaScriptEnabled: false, extraHTTPHeaders: {"X-Forwarded-For": "192.0.2.7"}});
   const page = await context.newPage();
   const events = [];
@@ -242,11 +244,11 @@ test("statistics and retained manifest cards work with JavaScript disabled", asy
   for (const width of [390, 1280]) {
     await page.setViewportSize({width, height: 900});
     await page.goto("http://127.0.0.1:18931/explorer");
-    const manifest = page.locator(".manifest-card").first();
-    await expect(manifest.getByRole("heading")).toContainText("Manifest");
-    await expect(manifest.getByRole("link", {name: "Download manifest"})).toHaveAttribute("href", /^\/0x[0-9a-f]{128}\/manifest$/);
+    const batch = page.locator(".batch-card").first();
+    await expect(batch.getByRole("heading")).toContainText("Merkle batch");
+    await expect(batch.getByText("Block number", {exact: true})).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-    await manifest.screenshot({path: info.outputPath("manifest-" + width + ".png")});
+    await batch.screenshot({path: info.outputPath("batch-" + width + ".png")});
     await page.goto("http://127.0.0.1:18931/statistics");
     await expect(page.locator("#metric-dailyEth")).toHaveText(/^\d+\.\d{9}$/);
     const fee = page.locator("#costs .fee-card").first();
@@ -259,17 +261,19 @@ test("statistics and retained manifest cards work with JavaScript disabled", asy
 });
 
 test("timestamp counts down through inclusion and unlocks the proof at safe", async ({page}) => {
-  const h="0x"+"12".repeat(32), manifest=h.slice(2)+"\n";
-  const digest="0x"+createHash("sha512").update(manifest).digest("hex");
+  const h="0x"+"12".repeat(32);
+  const merkleRoot="0x"+createHash("sha512").update(Buffer.from("0001"+h.slice(2),"hex")).digest("hex");
   const t=new Date("2026-01-01T00:00:25Z");
-  const record={id:1,network:"base",chainId:8453,contract:"0x"+"ab".repeat(20),transaction:"0x"+"cd".repeat(32),digest,blockHash:"0x"+"ef".repeat(32),blockNumber:4,logIndex:0,timestamp:t.toISOString(),finalized:false};
+  const record={id:1,network:"base",chainId:8453,contract:"0x"+"ab".repeat(20),transaction:"0x"+"cd".repeat(32),merkleRoot,blockHash:"0x"+"ef".repeat(32),blockNumber:4,logIndex:0,timestamp:"2026-01-01T00:00:25Z",finalized:false,leafCount:1};
+  const {chainId,contract,transaction,blockHash,blockNumber,logIndex,timestamp,leafCount}=record;
+  const proofJSON={version:1,commitmentAlgorithm:"blocktsa-merkle-sha512-v1",documentHash:h,hashAlgorithm:"sha256",chain:"base",merkleRoot,leafCount,leafIndex:0,merkleProof:[],chainId,contract,transaction,blockHash,blockNumber,logIndex,timestamp};
   await page.clock.install({time:t});
   const reply=(route,obj)=>route.fulfill({headers:{"Content-Type":"application/json","Date":t.toUTCString()},body:JSON.stringify(obj)});
   await page.route("**/stats",route=>reply(route,{anchoring:"active"}));
-  await page.route("**/submit/*",route=>reply(route,{status:"pending",manifests:[],nextBatchAt:"2026-01-01T00:01:00Z"}));
+  await page.route("**/submit/*",route=>reply(route,{status:"pending",batches:[],nextBatchAt:"2026-01-01T00:01:00Z"}));
   let status="included";
-  await page.route("**/status?kind=document",route=>reply(route,{status,manifests:[{...record,status}]}));
-  await page.route("**/manifest?kind=manifest",route=>route.fulfill({body:manifest}));
+  await page.route("**/status",route=>reply(route,{status,batches:[{...record,status}]}));
+  await page.route("**/proof?batch=1",route=>reply(route,proofJSON));
   await page.goto("/");
   await page.getByRole("button",{name:"Hash",exact:true}).click();
   await page.getByLabel("Document hash").fill(h);

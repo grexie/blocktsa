@@ -109,7 +109,7 @@
     },
     "/{hash}/status": {
       "get": {
-        "summary": "Look up retained document or manifest records",
+        "summary": "Look up one document's submission status",
         "parameters": [
           {
             "in": "path",
@@ -118,16 +118,6 @@
             "schema": {
               "type": "string",
               "pattern": "^0[xX]([0-9a-fA-F]{64}|[0-9a-fA-F]{128})$"
-            }
-          },
-          {
-            "in": "query",
-            "name": "kind",
-            "schema": {
-              "enum": [
-                "document",
-                "manifest"
-              ]
             }
           }
         ],
@@ -191,256 +181,6 @@
             }
           }
         }
-      }
-    },
-    "/{hash}/manifest": {
-      "get": {
-        "summary": "Download exact manifest bytes",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "hash",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "pattern": "^0[xX]([0-9a-fA-F]{64}|[0-9a-fA-F]{128})$"
-            }
-          },
-          {
-            "in": "query",
-            "name": "kind",
-            "schema": {
-              "enum": [
-                "document",
-                "manifest"
-              ]
-            }
-          },
-          {
-            "in": "query",
-            "name": "digest",
-            "schema": {
-              "type": "string",
-              "pattern": "^0x[0-9a-f]{128}$"
-            }
-          },
-          {
-            "in": "header",
-            "name": "If-None-Match",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Success",
-            "content": {
-              "text/plain": {
-                "schema": {
-                  "type": "string"
-                }
-              }
-            }
-          },
-          "304": {
-            "description": "Matching ETag"
-          },
-          "400": {
-            "description": "Invalid input",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "No available match",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "UTC minute quota exhausted",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            },
-            "headers": {
-              "Retry-After": {
-                "schema": {
-                  "type": "integer",
-                  "minimum": 0
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "Intake, storage or request capacity unavailable",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/manifests": {
-      "get": {
-        "summary": "Browse retained manifests",
-        "parameters": [
-          {
-            "in": "query",
-            "name": "limit",
-            "schema": {
-              "type": "integer",
-              "minimum": 1,
-              "maximum": 100,
-              "default": 25
-            }
-          },
-          {
-            "in": "query",
-            "name": "before",
-            "schema": {
-              "type": "integer",
-              "minimum": 0
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Success",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/Manifest"
-                  }
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Invalid input",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "UTC minute quota exhausted",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            },
-            "headers": {
-              "Retry-After": {
-                "schema": {
-                  "type": "integer",
-                  "minimum": 0
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "Intake, storage or request capacity unavailable",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/manifests/events": {
-      "get": {
-        "summary": "Stream a live page of retained manifests",
-        "responses": {
-          "200": {
-            "description": "Each SSE data field is the complete JSON array for the selected page",
-            "content": {
-              "text/event-stream": {
-                "schema": {
-                  "type": "string"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "UTC minute quota exhausted",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            },
-            "headers": {
-              "Retry-After": {
-                "schema": {
-                  "type": "integer",
-                  "minimum": 0
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "Stream capacity reached or service unavailable"
-          },
-          "400": {
-            "description": "Invalid input",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        },
-        "parameters": [
-          {
-            "in": "query",
-            "name": "limit",
-            "schema": {
-              "type": "integer",
-              "minimum": 1,
-              "maximum": 100,
-              "default": 25
-            }
-          },
-          {
-            "in": "query",
-            "name": "before",
-            "schema": {
-              "type": "integer",
-              "minimum": 0
-            }
-          }
-        ]
       }
     },
     "/stats": {
@@ -733,112 +473,241 @@
           }
         }
       }
+    },
+    "/{hash}/proof": {
+      "get": {
+        "summary": "Retrieve an individual Merkle inclusion proof after safe inclusion",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "hash",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^0[xX]([0-9a-fA-F]{64}|[0-9a-fA-F]{128})$"
+            }
+          },
+          {
+            "name": "batch",
+            "in": "query",
+            "description": "Optional exact batch ID.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Proof evidence",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Proof"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No available match",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "UTC minute quota exhausted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Intake, storage or request capacity unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/batches": {
+      "get": {
+        "summary": "Browse retained Merkle batches",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 25
+            }
+          },
+          {
+            "in": "query",
+            "name": "before",
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Batch"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "UTC minute quota exhausted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Intake, storage or request capacity unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/batches/events": {
+      "get": {
+        "summary": "Stream a live page of retained Merkle batches",
+        "responses": {
+          "200": {
+            "description": "Each SSE data field is the complete JSON array for the selected page",
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "UTC minute quota exhausted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Stream capacity reached or service unavailable"
+          },
+          "400": {
+            "description": "Invalid input",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 25
+            }
+          },
+          {
+            "in": "query",
+            "name": "before",
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        ]
+      }
     }
   },
   "components": {
     "schemas": {
-      "Manifest": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "integer",
-            "minimum": 0
-          },
-          "digest": {
-            "type": "string",
-            "pattern": "^0x[0-9a-f]{128}$"
-          },
-          "algorithm": {
-            "const": "sha512"
-          },
-          "status": {
-            "type": "string",
-            "enum": [
-              "pending",
-              "batched",
-              "broadcast",
-              "included",
-              "safe",
-              "finalized",
-              "retrying"
-            ]
-          },
-          "windowStart": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "windowEnd": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "createdAt": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "chainId": {
-            "type": "integer",
-            "minimum": 0
-          },
-          "network": {
-            "type": "string"
-          },
-          "contract": {
-            "type": "string"
-          },
-          "transaction": {
-            "type": "string"
-          },
-          "logIndex": {
-            "type": "integer",
-            "minimum": 0
-          },
-          "blockNumber": {
-            "type": "integer",
-            "minimum": 0
-          },
-          "blockHash": {
-            "type": "string"
-          },
-          "timestamp": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "expiresAt": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "finalized": {
-            "type": "boolean"
-          },
-          "entries": {
-            "type": "integer",
-            "minimum": 0
-          },
-          "size": {
-            "type": "integer",
-            "minimum": 0
-          },
-          "manifestUrl": {
-            "type": "string"
-          },
-          "costWei": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "digest",
-          "chainId",
-          "status",
-          "windowStart",
-          "windowEnd",
-          "createdAt",
-          "finalized",
-          "entries",
-          "size",
-          "manifestUrl"
-        ]
-      },
       "Status": {
         "type": "object",
         "properties": {
@@ -869,20 +738,20 @@
           "statusUrl": {
             "type": "string"
           },
-          "manifestUrl": {
+          "proofUrl": {
             "type": "string"
           },
-          "manifests": {
+          "batches": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/Manifest"
+              "$ref": "#/components/schemas/Batch"
             }
           }
         },
         "required": [
           "hash",
           "status",
-          "manifests"
+          "batches"
         ]
       },
       "Error": {
@@ -932,9 +801,6 @@
           "pending": {
             "type": "integer",
             "minimum": 0
-          },
-          "averageManifestBytes": {
-            "type": "number"
           },
           "databaseBytes": {
             "type": "integer",
@@ -1015,9 +881,218 @@
             "type": "string",
             "pattern": "^[0-9]+\\.[0-9]{9}$",
             "description": "ETH rounded to the nearest gwei."
+          },
+          "averageLeavesPerBatch": {
+            "type": "number",
+            "minimum": 0
+          },
+          "averageProofBytes": {
+            "type": "number",
+            "minimum": 0,
+            "description": "Mean path size in raw sibling hash bytes."
           }
         },
         "required": []
+      },
+      "Batch": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "batched",
+              "broadcast",
+              "included",
+              "safe",
+              "finalized",
+              "retrying"
+            ]
+          },
+          "windowStart": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "windowEnd": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "chainId": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "network": {
+            "type": "string"
+          },
+          "contract": {
+            "type": "string"
+          },
+          "transaction": {
+            "type": "string"
+          },
+          "logIndex": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "blockNumber": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "blockHash": {
+            "type": "string"
+          },
+          "timestamp": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "finalized": {
+            "type": "boolean"
+          },
+          "costWei": {
+            "type": "string"
+          },
+          "merkleRoot": {
+            "type": "string",
+            "pattern": "^0x[0-9a-f]{128}$"
+          },
+          "leafCount": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "id",
+          "merkleRoot",
+          "chainId",
+          "status",
+          "windowStart",
+          "windowEnd",
+          "createdAt",
+          "finalized",
+          "leafCount"
+        ]
+      },
+      "Proof": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "version",
+          "commitmentAlgorithm",
+          "documentHash",
+          "hashAlgorithm",
+          "merkleRoot",
+          "leafIndex",
+          "leafCount",
+          "merkleProof",
+          "transaction",
+          "contract",
+          "chain",
+          "chainId",
+          "blockNumber",
+          "blockHash",
+          "logIndex",
+          "timestamp"
+        ],
+        "properties": {
+          "version": {
+            "const": 1
+          },
+          "commitmentAlgorithm": {
+            "const": "blocktsa-merkle-sha512-v1"
+          },
+          "documentHash": {
+            "type": "string",
+            "pattern": "^0x([0-9a-f]{64}|[0-9a-f]{128})$"
+          },
+          "hashAlgorithm": {
+            "enum": [
+              "sha256",
+              "sha512"
+            ]
+          },
+          "merkleRoot": {
+            "type": "string",
+            "pattern": "^0x[0-9a-f]{128}$"
+          },
+          "leafIndex": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1048575
+          },
+          "leafCount": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1048576
+          },
+          "merkleProof": {
+            "type": "array",
+            "maxItems": 20,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "side",
+                "hash"
+              ],
+              "properties": {
+                "side": {
+                  "enum": [
+                    "left",
+                    "right"
+                  ]
+                },
+                "hash": {
+                  "type": "string",
+                  "pattern": "^0x[0-9a-f]{128}$"
+                }
+              }
+            }
+          },
+          "transaction": {
+            "type": "string",
+            "pattern": "^0x[0-9a-f]{64}$"
+          },
+          "contract": {
+            "type": "string",
+            "pattern": "^0x[0-9a-fA-F]{40}$"
+          },
+          "chain": {
+            "type": "string",
+            "minLength": 1
+          },
+          "chainId": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "blockNumber": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "blockHash": {
+            "type": "string",
+            "pattern": "^0x[0-9a-f]{64}$"
+          },
+          "logIndex": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "timestamp": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
       }
     }
   }

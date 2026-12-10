@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"mime"
 	"net"
 	"net/http"
 	"net/netip"
@@ -89,10 +88,10 @@ func retryAfter(w http.ResponseWriter) {
 }
 func apiPath(path string) bool {
 	switch path {
-	case "/statistics", "/explorer", "/stats", "/stats/events", "/manifests", "/manifests/events", "/healthz", "/readyz", "/openapi.json", "/docs/openapi.json":
+	case "/statistics", "/explorer", "/stats", "/stats/events", "/batches", "/batches/events", "/healthz", "/readyz", "/openapi.json", "/docs/openapi.json":
 		return true
 	}
-	return strings.HasPrefix(path, "/submit/") || strings.HasSuffix(path, "/manifest") || strings.HasSuffix(path, "/status")
+	return strings.HasPrefix(path, "/submit/") || strings.HasSuffix(path, "/proof") || strings.HasSuffix(path, "/status")
 }
 func handler(s *Store) http.Handler {
 	proxies, _ := prefixes(s.c.Proxy)
@@ -213,7 +212,7 @@ func handler(s *Store) http.Handler {
 				writeJSON(w, 200, v)
 			}
 			return
-		case "/explorer", "/manifests", "/manifests/events":
+		case "/explorer", "/batches", "/batches/events":
 			limit := 25
 			before := uint64(0)
 			var e error
@@ -235,7 +234,7 @@ func handler(s *Store) http.Handler {
 				s.serveView(w, liveView{before: before, limit: explorerPageSize})
 				return
 			}
-			if path == "/manifests/events" {
+			if path == "/batches/events" {
 				s.events(w, r, ip, liveView{before: before, limit: limit, html: r.URL.Query().Get("format") == "html"})
 				return
 			}
@@ -254,6 +253,9 @@ func handler(s *Store) http.Handler {
 			return
 		case "/", "/index.html", "/verify":
 			sendPage(w, appPage)
+			return
+		case "/docs/merkle-vectors.json":
+			serveEmbedded(w, "docs/merkle-vectors.json", "application/json")
 			return
 		case "/openapi.json", "/docs/openapi.json":
 			serveEmbedded(w, "docs/openapi.json", "application/json")
@@ -285,7 +287,7 @@ func handler(s *Store) http.Handler {
 			}
 		}
 		parts := strings.Split(strings.TrimPrefix(path, "/"), "/")
-		if len(parts) != 2 || (parts[1] != "status" && parts[1] != "manifest") {
+		if len(parts) != 2 || (parts[1] != "status" && parts[1] != "proof") {
 			problem(w, 404, "unknown endpoint")
 			return
 		}
@@ -294,13 +296,8 @@ func handler(s *Store) http.Handler {
 			problem(w, 400, e.Error())
 			return
 		}
-		kind := r.URL.Query().Get("kind")
-		if kind != "" && kind != "document" && kind != "manifest" {
-			problem(w, 400, "invalid hash kind")
-			return
-		}
 		if parts[1] == "status" {
-			st, e := s.Status(h, kind)
+			st, e := s.Status(h)
 			if errors.Is(e, errMissing) {
 				problem(w, 404, "unknown hash")
 			} else if e != nil {
@@ -310,37 +307,23 @@ func handler(s *Store) http.Handler {
 			}
 			return
 		}
-		specific := r.URL.Query().Get("digest")
-		if specific != "" {
-			d, e := parseHash(specific)
-			if e != nil || len(d) != 64 {
-				problem(w, 400, "expected manifest SHA-512 digest")
+		var batch uint64
+		if requested := r.URL.Query().Get("batch"); requested != "" {
+			batch, e = strconv.ParseUint(requested, 10, 64)
+			if e != nil || batch == 0 {
+				problem(w, 400, "invalid batch ID")
 				return
 			}
-			specific = external(d)
 		}
-		data, m, e := s.ReadManifest(h, kind, specific)
+		p, e := s.ReadProof(h, batch)
 		if errors.Is(e, errMissing) {
-			problem(w, 404, "no matching manifest available")
-			return
-		}
-		if e != nil {
+			problem(w, 404, "no safe inclusion proof available")
+		} else if e != nil {
 			problem(w, 503, "database unavailable")
-			return
+		} else {
+			writeJSON(w, 200, p)
 		}
-		etag := strconv.Quote(m.Digest)
-		w.Header().Set("ETag", etag)
-		w.Header().Set("Cache-Control", "public, no-cache")
-		if external(h) == m.Digest || specific != "" {
-			w.Header().Set("Cache-Control", "public, max-age=86400, immutable")
-		}
-		if r.Header.Get("If-None-Match") == etag {
-			w.WriteHeader(304)
-			return
-		}
-		w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": "manifest.txt"}))
-		w.Header().Set("Content-Type", "text/plain; charset=us-ascii")
-		w.Write(data)
+
 	})
 }
 func serveEmbedded(w http.ResponseWriter, path, mimeType string) {

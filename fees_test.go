@@ -41,13 +41,13 @@ func TestMinedSpendAcrossReorgRestartAndFinality(t *testing.T) {
 	}))
 	deploy := receiptCost{Kind: "deployment", Transaction: "deployment", Timestamp: first, Wei: "300000000", Finalized: true}
 	must(t, s.db.Update(func(tx *bolt.Tx) error { return putJSON(bucket(tx, "settings"), []byte(deploymentFeeKey), deploy) }))
-	m := Manifest{ID: 1}
+	m := MerkleBatch{ID: 1}
 	j := Job{}
 	hash := common.HexToHash("0xbeef")
 	record := func(at time.Time, block string) {
 		t.Helper()
 		fee := &includedCost{receiptCost: receiptCost{Transaction: hash.Hex(), Timestamp: at, Wei: "900000000"}, BlockHash: block}
-		must(t, s.updateManifest(func(tx *bolt.Tx) error {
+		must(t, s.updateBatch(func(tx *bolt.Tx) error {
 			if err := setIncludedCost(tx, &j, m.ID, fee); err != nil {
 				return err
 			}
@@ -85,7 +85,7 @@ func TestMinedSpendAcrossReorgRestartAndFinality(t *testing.T) {
 	if j.IncludedFee == nil || j.IncludedFee.Wei != "900000000" {
 		t.Fatal("missing persisted fee")
 	}
-	must(t, s.updateManifest(func(tx *bolt.Tx) error {
+	must(t, s.updateBatch(func(tx *bolt.Tx) error {
 		if err := setIncludedCost(tx, &j, m.ID, nil); err != nil {
 			return err
 		}

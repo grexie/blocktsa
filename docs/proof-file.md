@@ -1,74 +1,47 @@
-# Proof file format
+# BlockTSA proof file
 
-A BlockTSA `.proof` file carries the manifest and the information needed to check one document against its blockchain commitment. Download it from Timestamp once the transaction’s block is safe. Open it on Verify with the original file, the exact text, or the document hash. In Hash mode, an empty document-hash field is filled from the proof. A hash you entered takes precedence and must match.
+A portable `.txt` file carries one document digest, its Merkle inclusion path, and the chain evidence needed to verify it. Use the original bytes, exact text, or known document hash with the proof. The service never receives your salt.
 
-## Text envelope
-
-Use these two marker lines exactly. The middle line below stands for the encoded payload.
+## Encoding
 
 ```text
 --- BEGIN BLOCKTSA PROOF ---
-<base64 of the gzip-compressed UTF-8 JSON>
+BASE64_ENCODED_GZIP_JSON
 --- END BLOCKTSA PROOF ---
 ```
 
-Serialize the payload as UTF-8 JSON, gzip the bytes, and encode the result using standard base64 with padding. Wrap the base64 at **80 ASCII characters per line**. The final base64 line may be shorter. The writer emits LF after every line, including the end marker. Readers also accept CRLF envelope lines and an omitted final newline. The manifest inside the JSON always uses canonical LF. JSON field order and gzip compression level do not affect verification.
+Encode one gzip member containing one UTF-8 JSON object as standard padded base64, wrapping at 80 characters. The final base64 line may be shorter. Use LF or CRLF and an optional final newline. The armored limit is 24 KiB and the decompressed limit is 16 KiB. Reject duplicate or unknown fields and null values. Integer fields use decimal JSON integer syntax and are within JavaScript's safe integer range.
 
-## Version 1 payload
-
-| Field | Type and meaning |
+| Field | Value |
 | --- | --- |
-| `version` | Integer `1`. |
-| `manifest` | String containing the exact ASCII manifest, including its final LF. Each sorted line is one lowercase document digest without a prefix. JSON escapes each newline as `\n`. |
-| `sha512sum` | 128 lowercase hex digits without a prefix. SHA-512 of the decoded manifest bytes, including every LF. |
-| `documentHash` | The submitted document digest, with a `0x` prefix and 64 or 128 lowercase hex digits. It must occur as an exact manifest line after removing the prefix. |
-| `hashAlgorithm` | `sha256` or `sha512`. Applies to the original document. The manifest checksum always uses SHA-512. |
-| `chain`, `chainId` | Network name and positive numeric EVM chain ID. For Base Mainnet these are `"base"` and `8453`. Use the numeric ID to check the RPC connection. |
-| `contract` | Commitment contract address, `0x` followed by 40 hex digits. |
-| `transaction` | Transaction hash, `0x` followed by 64 hex digits. |
-| `blockNumber`, `blockHash` | Integer inclusion height and 32-byte, `0x`-prefixed canonical block hash. |
-| `logIndex`, `timestamp` | Integer receipt log index and the inclusion block’s UTC timestamp in RFC 3339 format. |
-| `hashing`, `salt` | Present together for salted documents. `hashing` is `"blocktsa-salted-v1"`. `salt` contains the 32 private salt bytes as 64 lowercase hex digits. Omit both fields for an unsalted document. |
+| `version` | Integer 1 |
+| `commitmentAlgorithm` | `blocktsa-merkle-sha512-v1` |
+| `documentHash` | Lowercase `0x`-prefixed 32- or 64-byte hex digest |
+| `hashAlgorithm` | `sha256` for 32 bytes or `sha512` for 64 |
+| `merkleRoot` | Lowercase `0x`-prefixed 64-byte hex |
+| `leafIndex`, `leafCount` | Zero-based index and positive count up to 1,048,576 |
+| `merkleProof` | Leaf-to-root array of objects with `side` (`left` or `right`) and `hash` (lowercase `0x`-prefixed 64-byte hex). Empty for one leaf. |
+| `transaction`, `blockHash` | Lowercase `0x`-prefixed 32-byte hex |
+| `contract` | `0x`-prefixed 20-byte address, optionally checksummed |
+| `chain`, `chainId` | Nonempty network name and positive chain ID |
+| `blockNumber`, `logIndex` | Nonnegative receipt block height and block-wide event log index |
+| `timestamp` | UTC RFC 3339 block timestamp at whole-second precision |
+| `hashing`, `salt` | Optional pair, `blocktsa-salted-v1` and 64 lowercase hex digits without a prefix |
 
-When creating a salted digest, hash the ASCII bytes of `BlockTSA:salted:v1`, one zero byte, the 32 raw salt bytes, and the original document bytes, in that order. Text uses UTF-8 verbatim. Hash mode accepts the already-computed digest. Anyone with a copy of a salted proof also has its salt.
-
-## Inspect a proof locally
-
-This Python example reads a file named `saved.proof` and checks the manifest checksum without contacting BlockTSA. The reference clients limit the armored file to 2,000,000 bytes, the decompressed JSON to 1,400,000 bytes, and the manifest to 1,290,000 bytes.
-
-```python
-import base64, gzip, hashlib, io, json
-from pathlib import Path
-
-with Path("saved.proof").open("rb") as source:
-    armored = source.read(2_000_001)
-if len(armored) > 2_000_000:
-    raise ValueError("Proof file too large")
-first, *body, last = armored.decode("ascii").splitlines()
-if (first, last) != ("--- BEGIN BLOCKTSA PROOF ---", "--- END BLOCKTSA PROOF ---"):
-    raise ValueError("Invalid proof markers")
-if not body or any(len(line) != 80 for line in body[:-1]) or not 1 <= len(body[-1]) <= 80:
-    raise ValueError("Invalid base64 line width")
-compressed = base64.b64decode("".join(body), validate=True)
-with gzip.GzipFile(fileobj=io.BytesIO(compressed)) as stream:
-    payload = stream.read(1_400_001)
-if len(payload) > 1_400_000:
-    raise ValueError("Proof payload too large")
-proof = json.loads(payload)
-checksum = hashlib.sha512(proof["manifest"].encode("ascii")).hexdigest()
-if checksum != proof["sha512sum"]:
-    raise ValueError("Manifest checksum mismatch")
-print(proof["chain"], proof["transaction"], checksum)
-```
-
-## Verify against the blockchain
-
-The browser and CLI check the document digest and exact manifest membership, then query the selected RPC. They check the chain ID, contract bytecode, successful receipt, commitment event, transaction inclusion, canonical block and timestamp. The two indexed digest topics must concatenate to the full 512-bit manifest checksum. Use an independently trusted RPC and check the expected contract for your service.
-
-A proof can be downloaded when the safe head reaches its inclusion block. Verification reports **Safe** or **Finalized** from the current chain. A saved proof can therefore verify as finalized later. If the block is reorganized or the receipt no longer matches, the proof fails verification.
+The [protocol](../protocol) specifies the Merkle and chain checks. Verification can use the browser or CLI with your own RPC. A successful local inclusion check establishes agreement with the declared root. Blockchain verification independently checks that the exact event committed that root, the transaction is in the canonical block, and the block has the reported time and confirmation state.
 
 ```sh
-blocktsa verify original.pdf --proof saved.proof \
-  --rpc https://mainnet.base.org --chain-id 8453 \
-  --contract 0xFDa80EDC71d61eC91D105e7DA11c72c6af8B90c2
+blocktsa verify original.pdf --proof saved.txt --rpc "$RPC" --chain-id 8453 --contract "$EXPECTED_CONTRACT"
 ```
+
+## Interoperability examples
+
+The repository includes independent inclusion checks in [Go](https://github.com/grexie/blocktsa/blob/main/examples/merkle.go), [Python](https://github.com/grexie/blocktsa/blob/main/examples/merkle.py), and [JavaScript](https://github.com/grexie/blocktsa/blob/main/examples/merkle.mjs). Each runs against the same [worked vectors](./merkle-vectors.json).
+
+```sh
+go run ./examples docs/merkle-vectors.json
+python3 examples/merkle.py docs/merkle-vectors.json
+node examples/merkle.mjs docs/merkle-vectors.json
+```
+
+These examples establish local inclusion against a supplied root. Use the independent receipt, contract, and block checks specified in the protocol, or run the CLI command above, to establish blockchain evidence.

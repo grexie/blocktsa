@@ -37,17 +37,6 @@ func testStore(t testing.TB) *Store {
 func TestProtocol(t *testing.T) {
 	a := sha256.Sum256(nil)
 	b := sha512.Sum512(nil)
-	expected := "cf83e1357eefb8bdf1542850d66d8007d620e4050b5715dc83f4a921d36ce9ce47d0d13c5d85f2b0ff8318d2877eec2f63b931bd47417a81a538327af927da3e\ne3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\n"
-	data := canonical([][]byte{a[:], b[:], b[:]})
-	if string(data) != expected {
-		t.Fatal("canonical bytes differ")
-	}
-	d, e := checkManifest(data, b[:])
-	must(t, e)
-	want := sha512.Sum512([]byte(expected))
-	if !bytes.Equal(d, want[:]) {
-		t.Fatal("manifest digest")
-	}
 	for _, bad := range []string{"", "0x1", "0x" + strings.Repeat("x", 64), hex.EncodeToString(a[:])} {
 		if _, e := parseHash(bad); e == nil {
 			t.Fatal("accepted", bad)
@@ -58,11 +47,6 @@ func TestProtocol(t *testing.T) {
 	if !bytes.Equal(h, b[:]) {
 		t.Fatal("case normalization")
 	}
-	for _, m := range []string{strings.TrimSpace(expected), strings.ReplaceAll(expected, "\n", "\r\n"), "\ufeff" + expected, expected + expected, strings.ToUpper(expected)} {
-		if _, e := checkManifest([]byte(m), a[:]); e == nil {
-			t.Fatal("accepted malformed manifest")
-		}
-	}
 	salt := bytes.Repeat([]byte{0x42}, 32)
 	got, e := document(strings.NewReader("archive"), "sha512", salt)
 	must(t, e)
@@ -70,7 +54,7 @@ func TestProtocol(t *testing.T) {
 		t.Fatal("salted digest", hex.EncodeToString(got))
 	}
 }
-func TestWindowAndAmbiguity(t *testing.T) {
+func TestWindowAndRepeatedRoot(t *testing.T) {
 	s := testStore(t)
 	now := time.Now().UTC()
 	h := make([]byte, 64)
@@ -88,27 +72,16 @@ func TestWindowAndAmbiguity(t *testing.T) {
 		t.Fatal("boundary resubmission")
 	}
 	must(t, s.Batch(nextBatch(now.Add(48*time.Hour))))
-	st, e = s.Status(h, "document")
+	st, e = s.Status(h)
 	must(t, e)
-	if len(st.Manifests) != 2 || st.Manifests[0].ID == st.Manifests[1].ID || st.Manifests[0].Digest != st.Manifests[1].Digest {
+	if len(st.Batches) != 2 || st.Batches[0].ID == st.Batches[1].ID || st.Batches[0].MerkleRoot != st.Batches[1].MerkleRoot {
 		t.Fatal(st)
 	}
-	d, e := parseHash(st.Manifests[0].Digest)
-	must(t, e)
-	_, _, e = s.Submit(d, "third", now.Add(49*time.Hour))
-	must(t, e)
-	auto, e := s.Status(d, "")
-	must(t, e)
-	doc, e := s.Status(d, "document")
-	must(t, e)
-	if auto.State != "batched" || doc.State != "pending" {
-		t.Fatal("ambiguous roles")
-	}
 	must(t, s.Prune(now.AddDate(2, 0, 0)))
-	auto, e = s.Status(d, "manifest")
+	st, e = s.Status(h)
 	must(t, e)
-	if len(auto.Manifests) != 2 {
-		t.Fatal("expired unfinalized records")
+	if len(st.Batches) != 2 {
+		t.Fatal("expired unfinalized batches")
 	}
 }
 func TestHTTPRateAndPrivacy(t *testing.T) {
@@ -198,7 +171,7 @@ func TestConcurrentAndRollback(t *testing.T) {
 	if e != sentinel {
 		t.Fatal(e)
 	}
-	_, e = s.Status(make([]byte, 32), "document")
+	_, e = s.Status(make([]byte, 32))
 	must(t, e)
 }
 func TestLimitsAndEmpty(t *testing.T) {
@@ -233,7 +206,7 @@ func TestLimitsAndEmpty(t *testing.T) {
 	must(t, s.Batch(now.Add(time.Hour)))
 	ms, e = s.Page(0, 10)
 	must(t, e)
-	if len(ms) != 2 || ms[0].Entries != 1 {
+	if len(ms) != 2 || ms[0].LeafCount != 1 {
 		t.Fatal(ms)
 	}
 }
@@ -298,7 +271,7 @@ func TestCompact(t *testing.T) {
 	re, e := openStore(c)
 	must(t, e)
 	defer re.db.Close()
-	_, e = re.Status(h, "document")
+	_, e = re.Status(h)
 	must(t, e)
 	if e = compact(s.c.DB, p); e == nil {
 		t.Fatal("overwrote destination")
@@ -350,17 +323,16 @@ func TestExactUTCMinutesAndEmptyRecovery(t *testing.T) {
 		start time.Time
 	}{{c[:], end.Add(2 * time.Minute)}, {b[:], end}, {a[:], end.Add(-time.Minute)}} {
 		m := ms[i]
-		if m.WindowStart != expected.start || m.WindowEnd != expected.start.Add(time.Minute) || m.Entries != 1 {
+		if m.WindowStart != expected.start || m.WindowEnd != expected.start.Add(time.Minute) || m.LeafCount != 1 {
 			t.Fatal(m)
 		}
-		data, _, e := s.ReadManifest(expected.h, "document", m.Digest)
-		must(t, e)
-		if string(data) != hex.EncodeToString(expected.h)+"\n" {
+		want := leafHash(expected.h)
+		if m.MerkleRoot != external(want[:]) {
 			t.Fatal("mixed UTC windows")
 		}
 	}
 	e = s.db.View(func(tx *bolt.Tx) error {
-		for _, n := range []string{"meta", "bytes", "digest", "jobs", "due"} {
+		for _, n := range []string{"batches", "jobs", "due"} {
 			if bucket(tx, n).Stats().KeyN != 3 {
 				return fmt.Errorf("unexpected %s for an empty minute", n)
 			}
@@ -414,7 +386,7 @@ func TestSharedEndpointLimitSurvivesRestart(t *testing.T) {
 	must(t, s.request("fixed", at.Add(time.Minute)))
 	h := handler(s)
 	for i := 0; i < 16; i++ {
-		paths := []string{"/stats", "/readyz", "/manifests", "/healthz", "/openapi.json", "/stats/events", "/manifests/events"}
+		paths := []string{"/stats", "/readyz", "/batches", "/healthz", "/openapi.json", "/stats/events", "/batches/events"}
 		path := paths[i%len(paths)]
 		r := httptest.NewRequest("HEAD", path, nil)
 		out := httptest.NewRecorder()

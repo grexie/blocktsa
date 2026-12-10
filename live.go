@@ -10,7 +10,7 @@ import (
 	"time"
 )
 
-// A zero limit selects statistics. A positive limit selects one manifest page.
+// A zero limit selects statistics. A positive limit selects one batch page.
 type liveView struct {
 	html   bool
 	before uint64

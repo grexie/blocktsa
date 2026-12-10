@@ -5,7 +5,7 @@ import {
   alg,
   normalize,
   hashSource,
-  membership,
+  validateProof,
   makeProofFile,
   readProofInput,
   chainVerify,
@@ -249,7 +249,7 @@ async function timestamp() {
         await api("/submit/" + h, { method: "POST" })
       ).json();
       const receiptLink = document.createElement("a");
-      receiptLink.href = "/" + h + "/status?kind=document";
+      receiptLink.href = "/" + h + "/status";
       receiptLink.textContent = "View submission status";
       receiptLink.className = "actionlink";
       $("#links").append(receiptLink);
@@ -269,7 +269,7 @@ async function timestamp() {
         if (h.length === 130)
           out.insertAdjacentHTML("beforeend", identifier(h, "SHA-512 hash"));
         else out.append(h);
-        const m = st.status === "pending" ? null : st.manifests[0];
+        const m = st.status === "pending" ? null : st.batches[0];
         if (m?.transaction) {
           out.append(" · ");
           out.insertAdjacentHTML(
@@ -279,37 +279,27 @@ async function timestamp() {
         }
         if (m && (m.status === "safe" || m.finalized)) {
           stopClock();
-          const proof = {
-            ...m,
-            documentHash: h,
-            hashAlgorithm: alg(h),
-            ...privateData,
-          };
-          const link = document.createElement("a");
-          link.textContent = "Manifest";
-          link.href = "/" + normalize(m.digest) + "/manifest?kind=manifest";
-          link.className = "actionlink";
           const bundle = document.createElement("button");
           bundle.className = "primary";
           bundle.textContent = "Download proof file";
           bundle.onclick = async () => {
             try {
-              const data = new Uint8Array(
-                await (await api(link.href)).arrayBuffer(),
-              );
-              membership(data, h);
-              if ((await hashSource(new Blob([data]), "sha512")) !== m.digest)
-                throw Error("Manifest digest mismatch.");
+              const proof = validateProof(await (
+                await api("/" + h + "/proof?batch=" + m.id)
+              ).json());
+              if (proof.merkleRoot !== m.merkleRoot || proof.documentHash !== h ||
+                  proof.transaction !== m.transaction || proof.blockHash !== m.blockHash || proof.salt)
+                throw Error("The batch changed. Check the submission status again.");
               download(
-                "blocktsa-" + h.slice(2, 14) + ".proof",
-                makeProofFile(data, proof),
+                "blocktsa-" + h.slice(2, 14) + ".txt",
+                makeProofFile({ ...proof, ...privateData }),
                 "text/plain;charset=utf-8",
               );
             } catch (e) {
               out.textContent = e.message;
             }
           };
-          $("#links").append(link, bundle);
+          $("#links").append(bundle);
           return;
         }
         const boundary = Date.parse(st.nextBatchAt) - serverOffsetMs;
@@ -322,7 +312,7 @@ async function timestamp() {
           if (gen !== generation) return;
           try {
             const fresh = await (
-              await api("/" + h + "/status?kind=document")
+              await api("/" + h + "/status")
             ).json();
             await show(fresh);
           } catch (e) {
@@ -348,11 +338,11 @@ async function verify() {
     sourceUI() +
     '<label class="field">Hash algorithm' +
     algorithms +
-    '</label><label class="field">Proof file<input type="file" id="proofFile"></label><p class="hint"><a href="/docs/proof-file">Proof file format</a></p><details id="settings"><summary>Blockchain and hashing settings</summary><label class="field">RPC endpoint<input type="url" id="rpc" value="https://mainnet.base.org"></label><label class="field">Chain ID<input type="text" id="chain" value="8453"></label><label class="field">Contract address<input type="text" id="address" placeholder="0x…"></label><label class="field">Transaction hash<input type="text" id="transaction" placeholder="0x…"></label><label class="field">Private salt (hex, if used)<input type="text" id="salt"></label></details><button class="primary" id="check">Verify proof →</button><div class="result" id="result" role="status"></div></section><aside class="aside"><h2>Verification steps</h2><ol class="steps">' +
+    '</label><label class="field">Proof file<input type="file" id="proofFile"></label><p class="hint"><a href="/docs/proof-file">Proof file format</a></p><details id="settings"><summary>Blockchain and hashing settings</summary><label class="field">RPC endpoint<input type="url" id="rpc" value="https://mainnet.base.org"></label><label class="field">Chain ID<input type="text" id="chain" value="8453"></label><label class="field">Contract address<input type="text" id="address" placeholder="0x…"></label><label class="field">Private salt (hex, if used)<input type="text" id="salt"></label></details><button class="primary" id="check">Verify proof →</button><div class="result" id="result" role="status"></div></section><aside class="aside"><h2>Verification steps</h2><ol class="steps">' +
     [
       "Document hash calculated",
-      "Hash found in manifest",
-      "Manifest SHA-512 calculated",
+      "Document hash matches the proof",
+      "Merkle inclusion verified locally",
       "Blockchain commitment matches",
       "Transaction inclusion verified",
       "Blockchain confirmation checked",
@@ -365,8 +355,8 @@ async function verify() {
     hashDraft = "";
   function fillHash() {
     const field = $("#hash");
-    if (field && !field.value.trim() && loaded?.proof)
-      field.value = loaded.proof.documentHash;
+    if (field && !field.value.trim() && loaded)
+      field.value = loaded.documentHash;
   }
   installSource((m) => {
     if (m !== "hash") return;
@@ -388,28 +378,20 @@ async function verify() {
     $("#check").disabled = !!file;
     if (!file) return;
     try {
-      const parsed = await readProofInput(file);
+      const p = await readProofInput(file);
       if (input.files[0] !== file) return;
-      loaded = parsed;
-      const p = loaded.proof;
-      if (p) {
-        $("#chain").value = p.chainId;
-        $("#address").value = p.contract;
-        $("#transaction").value = p.transaction;
-        $("#algorithm").value = p.hashAlgorithm;
-        $("#salt").value = p.salt || "";
-        const rpc = $("#rpc");
-        if (p.chainId === 84532 && rpc.value === "https://mainnet.base.org")
-          rpc.value = "https://sepolia.base.org";
-        if (p.chainId === 8453 && rpc.value === "https://sepolia.base.org")
-          rpc.value = "https://mainnet.base.org";
-        fillHash();
-        $("#result").textContent = "Proof file loaded.";
-      } else {
-        $("#settings").open = true;
-        $("#result").textContent =
-          "Enter the chain, contract and transaction for this manifest.";
-      }
+      loaded = p;
+      $("#chain").value = p.chainId;
+      $("#address").value = p.contract;
+      $("#algorithm").value = p.hashAlgorithm;
+      $("#salt").value = p.salt || "";
+      const rpc = $("#rpc");
+      if (p.chainId === 84532 && rpc.value === "https://mainnet.base.org")
+        rpc.value = "https://sepolia.base.org";
+      if (p.chainId === 8453 && rpc.value === "https://sepolia.base.org")
+        rpc.value = "https://mainnet.base.org";
+      fillHash();
+      $("#result").textContent = "Proof file loaded.";
     } catch (e) {
       if (input.files[0] !== file) return;
       loadError = e;
@@ -430,58 +412,31 @@ async function verify() {
       steps[i].classList.add("passed");
       if (time) $("#result").textContent = "Included " + time;
     };
+    let localVerified = false;
     try {
       if (!f || !proofInput) throw Error("Choose a proof file first.");
-      const salt = $("#salt").value.trim();
-      if (salt && !/^[0-9a-f]{64}$/i.test(salt))
+      const salt = $("#salt").value.trim().toLowerCase();
+      if (salt && !/^[0-9a-f]{64}$/.test(salt))
         throw Error("Invalid 32-byte salt.");
-      if (
-        proofInput.proof?.salt &&
-        proofInput.proof.hashing !== "blocktsa-salted-v1"
-      )
-        throw Error("Unknown salting procedure.");
-      const h = await selectedHash(
-        $("#algorithm").value,
-        salt ? raw(salt) : null,
-      );
+      const h = await selectedHash($("#algorithm").value, salt ? raw(salt) : null);
       step(0);
-      const data = proofInput.manifest;
-      membership(data, h);
+      if (h !== proofInput.documentHash)
+        throw Error("Document hash differs from the proof.");
       step(1);
-      const d = await hashSource(new Blob([data]), "sha512");
+      validateProof(proofInput);
       step(2);
-      const p = {
-        chainId: $("#chain").value,
-        contract: $("#address").value.trim(),
-        transaction: $("#transaction").value.trim(),
-      };
-      if (proofInput.proof) {
-        const m = proofInput.proof;
-        if (
-          m.digest !== d ||
-          m.documentHash !== h ||
-          BigInt(m.chainId) !== BigInt(p.chainId) ||
-          m.contract.toLowerCase() !== p.contract.toLowerCase() ||
-          m.transaction.toLowerCase() !== p.transaction.toLowerCase() ||
-          !m.blockHash ||
-          m.blockNumber == null ||
-          m.logIndex == null ||
-          !m.timestamp
-        )
-          throw Error("Document or settings differ from the proof file.");
-        Object.assign(p, m);
-      }
-      const { time, state } = await chainVerify(
-        $("#rpc").value,
-        p,
-        d,
-        step,
-        proofInput.armored,
-      );
+      localVerified = true;
+      if (input.files[0] === f)
+        $("#result").textContent = "Merkle inclusion verified locally. Checking the blockchain.";
+      if (String(proofInput.chainId) !== $("#chain").value.trim() ||
+          proofInput.contract.toLowerCase() !== $("#address").value.trim().toLowerCase())
+        throw Error("Chain or contract differs from the proof file.");
+      const { time, state } = await chainVerify($("#rpc").value, proofInput, step);
       if (input.files[0] === f)
         $("#result").textContent = state + " · blockchain time " + time;
     } catch (e) {
-      if (input.files[0] === f) $("#result").textContent = e.message;
+      if (input.files[0] === f)
+        $("#result").textContent = (localVerified ? "Merkle inclusion verified locally. Blockchain verification failed. " : "") + e.message;
     } finally {
       if (input.files[0] === f) btn.disabled = false;
     }

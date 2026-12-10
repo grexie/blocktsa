@@ -247,7 +247,10 @@ func canonicalReceipt(ctx context.Context, c *ethclient.Client, tx common.Hash) 
 	}
 	return ev, member, nil
 }
-func inspect(ctx context.Context, c *ethclient.Client, addr common.Address, d []byte, tx common.Hash) (Evidence, error) {
+func inspect(ctx context.Context, c *ethclient.Client, addr common.Address, d []byte, tx common.Hash, logIndex *uint) (Evidence, error) {
+	if len(d) != 64 {
+		return Evidence{}, errors.New("expected a 64-byte Merkle root")
+	}
 	ev, _, e := canonicalReceipt(ctx, c, tx)
 	if e != nil {
 		return ev, e
@@ -257,7 +260,7 @@ func inspect(ctx context.Context, c *ethclient.Client, addr common.Address, d []
 			return ev, e
 		}
 		for _, l := range ev.Receipt.Logs {
-			if !l.Removed && l.Address == addr && l.TxHash == tx && l.BlockHash == ev.Receipt.BlockHash && len(l.Data) == 0 && len(l.Topics) == 3 && l.Topics[0] == eventTopic && bytes.Equal(l.Topics[1][:], d[:32]) && bytes.Equal(l.Topics[2][:], d[32:]) {
+			if l != nil && (logIndex == nil || l.Index == *logIndex) && !l.Removed && l.BlockNumber == ev.Header.Number.Uint64() && l.TxIndex == ev.Receipt.TransactionIndex && l.Address == addr && l.TxHash == tx && l.BlockHash == ev.Receipt.BlockHash && len(l.Data) == 0 && len(l.Topics) == 3 && l.Topics[0] == eventTopic && bytes.Equal(l.Topics[1][:], d[:32]) && bytes.Equal(l.Topics[2][:], d[32:]) {
 				ev.Log = l
 				break
 			}

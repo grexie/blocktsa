@@ -50,14 +50,14 @@ func sendPage(w http.ResponseWriter, body []byte) {
 
 func documentationPages() map[string][]byte {
 	pages := []guide{
-		{Name: "Manifest protocol", URL: "/protocol", Description: "How a document hash becomes a manifest and a verifiable blockchain record.", Source: "PROTOCOL.md", Raw: "/PROTOCOL.md", RawLabel: "View Markdown source"},
-		{Name: "Proof file format", URL: "/docs/proof-file", Description: "Decode a portable proof and check its document, manifest and chain evidence.", Source: "docs/proof-file.md"},
+		{Name: "Merkle protocol", URL: "/protocol", Description: "How a document hash becomes a Merkle commitment and a verifiable blockchain record.", Source: "PROTOCOL.md", Raw: "/PROTOCOL.md", RawLabel: "View Markdown source"},
+		{Name: "Proof file format", URL: "/docs/proof-file", Description: "Decode a portable proof and check its document hash, Merkle path and blockchain evidence.", Source: "docs/proof-file.md"},
 		{Name: "API and client examples", URL: "/docs/api", Description: "Submit a hash and retrieve a proof with curl, Go, Python or JavaScript.", Source: "docs/api.md"},
 		{Name: "Self-hosting", URL: "/docs/operations", Description: "Run the service, configure a wallet and back up your database.", Source: "docs/operations.md"},
 		{Name: "Architecture", URL: "/docs/architecture", Description: "How BlockTSA stores submissions, recovers transactions and checks finality.", Source: "docs/architecture.md"},
 		{Name: "Agent skill", URL: "/docs/agent-skill", Description: "Use BlockTSA from an agent or download the skill file.", Source: "skills/blocktsa/SKILL.md", Raw: "/SKILL.md", RawLabel: "Get SKILL.md"},
 		{Name: "OpenAPI reference", URL: "/docs/openapi", Description: "Browse the HTTP endpoints and download the OpenAPI specification.", Source: "docs/openapi.json", Raw: "/openapi.json", RawLabel: "Get the OpenAPI JSON"},
-		{Name: "Smart contract", URL: "/docs/contract", Description: "Read the Solidity contract that records both halves of a manifest digest.", Source: "contract/BlockTSA.sol", Raw: "/contract/BlockTSA.sol", RawLabel: "View Solidity source"},
+		{Name: "Smart contract", URL: "/docs/contract", Description: "Read the Solidity contract that records both halves of a Merkle root.", Source: "contract/BlockTSA.sol", Raw: "/contract/BlockTSA.sol", RawLabel: "View Solidity source"},
 	}
 	for i := range pages {
 		g := &pages[i]

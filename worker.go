@@ -34,16 +34,16 @@ func changeAmount(b *bolt.Bucket, k string, delta *big.Int) error {
 	}
 	return b.Put([]byte(k), []byte(v.String()))
 }
-func (s *Store) loadJob(id uint64) (j Job, m Manifest, err error) {
+func (s *Store) loadJob(id uint64) (j Job, m MerkleBatch, err error) {
 	err = s.db.View(func(t *bolt.Tx) error {
 		if e := getJSON(bucket(t, "jobs"), u64(id), &j); e != nil {
 			return e
 		}
-		return getJSON(bucket(t, "meta"), u64(id), &m)
+		return getJSON(bucket(t, "batches"), u64(id), &m)
 	})
 	return
 }
-func saveJob(t *bolt.Tx, j Job, m Manifest, when time.Time) error {
+func saveJob(t *bolt.Tx, j Job, m MerkleBatch, when time.Time) error {
 	if e := bucket(t, "due").Delete(pair(uint64(j.Due), m.ID)); e != nil {
 		return e
 	}
@@ -54,7 +54,7 @@ func saveJob(t *bolt.Tx, j Job, m Manifest, when time.Time) error {
 	if e := putJSON(bucket(t, "jobs"), u64(m.ID), j); e != nil {
 		return e
 	}
-	return putJSON(bucket(t, "meta"), u64(m.ID), m)
+	return putJSON(bucket(t, "batches"), u64(m.ID), m)
 }
 func (s *Store) due(now time.Time) (id uint64, err error) {
 	err = s.db.View(func(t *bolt.Tx) error {
@@ -66,7 +66,7 @@ func (s *Store) due(now time.Time) (id uint64, err error) {
 	})
 	return
 }
-func clearInclusion(m *Manifest) {
+func clearInclusion(m *MerkleBatch) {
 	m.Timestamp = nil
 	m.BlockNumber = 0
 	m.BlockHash = ""
@@ -74,14 +74,14 @@ func clearInclusion(m *Manifest) {
 	m.Cost = ""
 	m.Finalized = false
 }
-func (s *Store) updateManifest(fn func(*bolt.Tx) error) error {
+func (s *Store) updateBatch(fn func(*bolt.Tx) error) error {
 	return s.db.Update(func(t *bolt.Tx) error {
 		t.OnCommit(s.feed.notify)
 		return fn(t)
 	})
 }
-func (s *Store) record(j Job, m Manifest, when time.Time) error {
-	return s.updateManifest(func(t *bolt.Tx) error { return saveJob(t, j, m, when) })
+func (s *Store) record(j Job, m MerkleBatch, when time.Time) error {
+	return s.updateBatch(func(t *bolt.Tx) error { return saveJob(t, j, m, when) })
 }
 func (s *Store) retry(id uint64, now time.Time) error {
 	j, m, e := s.loadJob(id)
@@ -111,8 +111,8 @@ func (s *Store) reserve(t *bolt.Tx, j *Job, now time.Time) error {
 	j.Reserve = s.c.MaxFee
 	return b.Put([]byte("reserved"), []byte(reserved.String()))
 }
-func (s *Store) settle(j Job, m Manifest, ev Evidence, cost *big.Int, now time.Time) error {
-	return s.updateManifest(func(t *bolt.Tx) error {
+func (s *Store) settle(j Job, m MerkleBatch, ev Evidence, cost *big.Int, now time.Time) error {
+	return s.updateBatch(func(t *bolt.Tx) error {
 		stamp := time.Unix(int64(ev.Header.Time), 0).UTC()
 		b := bucket(t, "costs")
 		if e := setIncludedCost(t, &j, m.ID, nil); e != nil {
@@ -153,7 +153,7 @@ func (s *Store) settle(j Job, m Manifest, ev Evidence, cost *big.Int, now time.T
 		m.Cost = cost.String()
 		exp := now.UTC().AddDate(0, 0, s.c.RetentionDays)
 		m.Expires = &exp
-		for _, op := range []error{putJSON(bucket(t, "meta"), u64(m.ID), m), bucket(t, "expiry").Put(pair(uint64(exp.UnixNano()), m.ID), []byte{}), bucket(t, "jobs").Delete(u64(m.ID)), bucket(t, "due").Delete(pair(uint64(j.Due), m.ID)), add(t, "finalized", 1)} {
+		for _, op := range []error{putJSON(bucket(t, "batches"), u64(m.ID), m), bucket(t, "expiry").Put(pair(uint64(exp.UnixNano()), m.ID), []byte{}), bucket(t, "jobs").Delete(u64(m.ID)), bucket(t, "due").Delete(pair(uint64(j.Due), m.ID)), add(t, "finalized", 1)} {
 			if op != nil {
 				return op
 			}
@@ -198,7 +198,7 @@ func (ch *Chain) step(ctx context.Context, c *ethclient.Client, s *Store, id uin
 	if e != nil {
 		return e
 	}
-	d, e := parseHash(m.Digest)
+	d, e := parseHash(m.MerkleRoot)
 	if e != nil {
 		return e
 	}
@@ -211,7 +211,7 @@ func (ch *Chain) step(ctx context.Context, c *ethclient.Client, s *Store, id uin
 	}
 	m.Contract = addr.Hex()
 	for i := len(j.Hashes) - 1; i >= 0; i-- {
-		ev, e := inspect(ctx, c, addr, d, common.HexToHash(j.Hashes[i]))
+		ev, e := inspect(ctx, c, addr, d, common.HexToHash(j.Hashes[i]), nil)
 		if errors.Is(e, ethereum.NotFound) {
 			continue
 		}
@@ -248,7 +248,7 @@ func (ch *Chain) step(ctx context.Context, c *ethclient.Client, s *Store, id uin
 			return s.settle(j, m, ev, value, now)
 		}
 		j.Attempts = 0
-		return s.updateManifest(func(t *bolt.Tx) error {
+		return s.updateBatch(func(t *bolt.Tx) error {
 			if e := setIncludedCost(t, &j, m.ID, fee); e != nil {
 				return e
 			}
@@ -264,7 +264,7 @@ func (ch *Chain) step(ctx context.Context, c *ethclient.Client, s *Store, id uin
 	if m.Timestamp != nil || j.IncludedFee != nil {
 		clearInclusion(&m)
 		m.Status = "broadcast"
-		return s.updateManifest(func(t *bolt.Tx) error {
+		return s.updateBatch(func(t *bolt.Tx) error {
 			if err := setIncludedCost(t, &j, m.ID, nil); err != nil {
 				return err
 			}
@@ -307,7 +307,7 @@ func (ch *Chain) step(ctx context.Context, c *ethclient.Client, s *Store, id uin
 					j.Hashes = append(j.Hashes, other.Hash().Hex())
 					return s.record(j, m, now)
 				}
-				return s.updateManifest(func(t *bolt.Tx) error {
+				return s.updateBatch(func(t *bolt.Tx) error {
 					if e := changeAmount(bucket(t, "costs"), "reserved", big.NewInt(-j.Reserve)); e != nil {
 						return e
 					}
@@ -357,7 +357,7 @@ func (ch *Chain) step(ctx context.Context, c *ethclient.Client, s *Store, id uin
 			j.Hashes = append(j.Hashes, signed.Hash().Hex())
 			j.LastSigned = now
 			m.Transaction = signed.Hash().Hex()
-			e = s.updateManifest(func(t *bolt.Tx) error {
+			e = s.updateBatch(func(t *bolt.Tx) error {
 				if fresh {
 					if e := s.reserve(t, &j, now); e != nil {
 						return e

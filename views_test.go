@@ -18,8 +18,8 @@ func TestServerRenderedPagesAndPagination(t *testing.T) {
 	must(t, s.db.Update(func(tx *bolt.Tx) error {
 		// Non-contiguous IDs model records already removed by retention.
 		for id := uint64(2); id <= 90; id += 2 {
-			m := Manifest{ID: id, Digest: digest, ChainID: 8453, Transaction: txID, Timestamp: &now, URL: "/" + digest + "/manifest"}
-			if err := putJSON(bucket(tx, "meta"), u64(id), m); err != nil {
+			m := MerkleBatch{ID: id, MerkleRoot: digest, ChainID: 8453, Transaction: txID, Timestamp: &now}
+			if err := putJSON(bucket(tx, "batches"), u64(id), m); err != nil {
 				return err
 			}
 		}
@@ -36,7 +36,7 @@ func TestServerRenderedPagesAndPagination(t *testing.T) {
 		return w.Body.String()
 	}
 	first := get("/explorer")
-	for _, want := range []string{"<dt>SHA512</dt>", "Manifest 90<", "Manifest 52<", "/explorer?before=52", "0xAAAAAA...AAAAAA", "https://basescan.org/tx/" + txID, "/" + digest + "/manifest"} {
+	for _, want := range []string{"<dt>Merkle root</dt>", "Merkle batch 90<", "Merkle batch 52<", "/explorer?before=52", "0xAAAAAA...AAAAAA", "https://basescan.org/tx/" + txID} {
 		if !strings.Contains(first, want) {
 			t.Fatal(want)
 		}
@@ -48,7 +48,7 @@ func TestServerRenderedPagesAndPagination(t *testing.T) {
 		{"/explorer", "", "/explorer?before=52", 20}, {"/explorer?before=52", "/explorer", "/explorer?before=12", 20}, {"/explorer?before=12", "/explorer?before=52", "", 5},
 	} {
 		body := get(page.path)
-		if strings.Count(body, "class=\"manifest-card\"") != page.count {
+		if strings.Count(body, "class=\"batch-card\"") != page.count {
 			t.Fatal(page.path)
 		}
 		for rel, link := range map[string]string{"prev": page.previous, "next": page.next} {
