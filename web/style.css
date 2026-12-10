@@ -605,6 +605,7 @@ footer {
 }
 footer div {
   display: flex;
+  flex-wrap: wrap;
   gap: 17px;
   align-items: center;
 }
@@ -614,7 +615,7 @@ footer strong {
 [hidden] {
   display: none !important;
 }
-@media (max-width: 760px) {
+@media (max-width: 840px) {
   .bar {
     height: auto;
     min-height: 60px;
@@ -625,13 +626,15 @@ footer strong {
   nav {
     order: 3;
     flex: 0 0 100%;
-    gap: 21px;
-    overflow: auto;
+    gap: 8px 16px;
+    flex-wrap: wrap;
     padding: 4px 0;
   }
   .end {
     gap: 12px;
   }
+}
+@media (max-width: 760px) {
   .work {
     grid-template-columns: 1fr;
   }
@@ -780,3 +783,75 @@ footer strong {
 @media (scripting: none) { main[data-events] .copy-id { display: none; } }
 
 .wait-clock { margin: 8px 0 0; color: var(--muted); font-size: 14px; font-variant-numeric: tabular-nums; }
+
+.heart-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4em;
+}
+.heart-link svg {
+  flex: none;
+}
+.sponsor-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+  gap: 40px;
+  align-items: start;
+  margin-top: 24px;
+}
+.sponsor-copy {
+  max-width: 62ch;
+  line-height: 1.6;
+}
+.sponsor-copy p + p {
+  margin-top: 1em;
+  color: var(--muted);
+}
+.sponsor-copy .primary {
+  margin-top: 20px;
+}
+.sponsor-options table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 14px 0;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.sponsor-options th,
+.sponsor-options td {
+  border-bottom: 1px solid var(--line);
+  padding: 10px 0 10px 8px;
+  text-align: right;
+}
+.sponsor-options th:first-child {
+  text-align: left;
+  padding-left: 0;
+}
+.sponsor-options thead {
+  color: var(--muted);
+}
+.sponsor-options tbody th {
+  font-weight: 500;
+}
+.funding-note {
+  max-width: 70ch;
+  margin-top: 32px;
+  padding-top: 18px;
+  border-top: 1px solid var(--line);
+  font-size: 14px;
+  line-height: 1.55;
+  color: var(--muted);
+}
+.funding-note h2 {
+  color: var(--ink);
+  font-size: 18px;
+}
+.funding-note p {
+  margin: 8px 0;
+}
+@media (max-width: 760px) {
+  .sponsor-layout {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 24px;
+  }
+}

@@ -22,7 +22,7 @@ type guide struct {
 }
 type pageData struct {
 	Title, Description string
-	Docs               bool
+	App, Docs, Sponsor bool
 	Stream             string
 	Statistics         *statisticsView
 	Explorer           *explorerView
@@ -31,7 +31,8 @@ type pageData struct {
 }
 
 var layout = template.Must(template.New("site.html").Funcs(template.FuncMap{"identifier": pageIdentifier, "utc": pageTime, "readableUTC": func(t time.Time) string { return t.UTC().Format("2 Jan 2006 · 15:04:05 UTC") }}).ParseFS(site, "templates/site.html", "templates/views.html"))
-var appPage = renderPage(pageData{Title: "BlockTSA — Time passes. Proof remains.", Description: "Create and independently verify a timestamp for a document. Free and open source."})
+var appPage = renderPage(pageData{App: true, Title: "BlockTSA — Time passes. Proof remains.", Description: "Create and independently verify a timestamp for a document. Free and open source."})
+var sponsorPage = renderPage(pageData{Sponsor: true, Title: "Sponsor BlockTSA", Description: "Help keep independently verifiable timestamps free for everyone through voluntary GitHub sponsorship."})
 var docPages = documentationPages()
 
 func renderPage(data pageData) []byte {

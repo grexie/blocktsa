@@ -2,6 +2,8 @@
 
 **Time passes. Proof remains.**
 
+[![Sponsor BlockTSA on GitHub](.github/sponsor.svg)](https://github.com/sponsors/grexie?metadata_project=blocktsa)
+
 Free, open-source blockchain timestamping. One Go binary, one bbolt database and one event-only EVM contract. Default network: Base Mainnet. Public service domain: **blocktsa.com**. Each instance configures its own contract.
 
 Hash a file locally. BlockTSA puts that hash in a sorted text manifest and records the manifest's full SHA-512 digest on-chain. Save the manifest and verify the commitment with your own node, even if the submitting instance disappears.
@@ -27,6 +29,10 @@ The submit client defaults to SHA-512 and the public service URL. Use `--service
 - Document bytes and salts stay on the client. The downloaded proof file contains chain metadata and any private salt. Unsalted hashes of predictable data can be guessed.
 - Acknowledged submissions, manifests, signed transactions and retry state survive restarts. Completed manifests expire 30 days after observed finality by default.
 - Any account may submit the same commitment. Verification checks the expected contract and chain, inclusion, block time and finality.
+
+## Sponsorship
+
+BlockTSA is free to use, free to verify and free to self-host. Voluntary contributions help cover hosting, blockchain transaction fees and ongoing development. Everyone shares the same batches, rate limits and cryptographic guarantees. [Support BlockTSA through GitHub Sponsors](https://github.com/sponsors/grexie?metadata_project=blocktsa).
 
 ## Run locally
 

@@ -292,3 +292,40 @@ test("timestamp counts down through inclusion and unlocks the proof at safe", as
   expect(p.salt).toBeUndefined();
   expect(p.hashAlgorithm).toBe("sha256");
 });
+
+test("voluntary sponsorship on desktop and mobile", async ({ page }, info) => {
+  await page.goto("/statistics");
+  const supportLink = page.getByRole("link", { name: "Support BlockTSA" });
+  await expect(supportLink).toHaveAttribute("href", "/sponsor");
+  await supportLink.click();
+  const options = page.getByRole("table", { name: "Suggested contributions" });
+  const monthlyAndOneTime = [
+    ["Supporter", "$1", "$12"],
+    ["Contributor", "$5", "$60"],
+    ["Patron", "$10", "$120"],
+    ["Corporate Sponsor", "$50", "$600"],
+    ["Infrastructure Sponsor", "$100", "$1,200"],
+  ];
+  for (const [tier, monthly, once] of monthlyAndOneTime) {
+    const row = options.getByRole("row").filter({ has: page.getByRole("rowheader", { name: tier, exact: true }) });
+    await expect(row.getByRole("cell")).toHaveText([monthly, once]);
+  }
+  await expect(page.getByRole("link", { name: "Sponsor on GitHub" })).toHaveAttribute(
+    "href", "https://github.com/sponsors/grexie?metadata_project=blocktsa",
+  );
+
+  for (const width of [320, 390, 761, 841, 1360]) {
+    await page.setViewportSize({ width, height: 900 });
+    for (const theme of ["light", "dark"]) {
+      await page.emulateMedia({ colorScheme: theme });
+      await expect(page.locator("html")).toHaveCSS("color-scheme", theme);
+      await expect(page.getByRole("heading", { name: "Help keep BlockTSA free." })).toBeVisible();
+      const navLink = page.getByRole("navigation").getByRole("link", { name: "Sponsor" });
+      await expect(navLink).toHaveAttribute("aria-current", "page");
+      await expect(navLink).toBeInViewport();
+      await expect(page.getByRole("contentinfo").getByRole("link", { name: "Sponsor" })).toHaveAttribute("href", "/sponsor");
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+      await page.screenshot({ path: info.outputPath(`sponsor-${width}-${theme}.png`), fullPage: true });
+    }
+  }
+});

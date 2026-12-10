@@ -9,9 +9,9 @@
       content="{{.Description}}"
     />
     <link rel="icon" href="/mark.svg" />
-    <link rel="stylesheet" href="/style.css?v=proof-1" />
+    <link rel="stylesheet" href="/style.css?v=sponsor-1" />
     <script defer src="/theme.js"></script>
-    {{if .Stream}}<script defer src="/live.js?v=ssr-1"></script>{{else if not .Docs}}<script defer src="/app.js?v=proof-1"></script>{{end}}
+    {{if .Stream}}<script defer src="/live.js?v=ssr-1"></script>{{else if .App}}<script defer src="/app.js?v=proof-1"></script>{{end}}
     <title>{{.Title}}</title>
   </head>
   <body>
@@ -25,6 +25,7 @@
           <a href="/">Timestamp</a><a href="/verify">Verify</a
           ><a href="/explorer" {{if .Explorer}}aria-current="page"{{end}}>Explorer</a><a href="/statistics" {{if .Statistics}}aria-current="page"{{end}}>Statistics</a
           ><a href="/documentation" {{if .Docs}}aria-current="page"{{end}}>Docs</a>
+          <a class="heart-link" href="/sponsor" {{if .Sponsor}}aria-current="page"{{end}}>{{template "heart"}}Sponsor</a>
         </nav>
         <div class="end">
           <a
@@ -54,6 +55,13 @@
     <main id="main" {{if .Stream}}data-events="{{.Stream}}"{{end}}>
       {{if .Statistics}}<h1 class="page">Service statistics.</h1><p class="intro" id="network">Observed activity on {{.Statistics.Network}} · chain {{.Statistics.ChainID}}</p>
         {{template "connection" .}}{{template "statistics-values" .Statistics}}
+        <section class="funding-note">
+          <h2>Community support</h2>
+          <p>Voluntary sponsorship helps cover hosting, infrastructure and blockchain transaction fees. It also funds continued development and the maintenance that keeps the service reliable.</p>
+          <p>BlockTSA shares its hosting infrastructure with other projects. Hosting costs about US$300 per month across those projects.</p>
+          <a href="/sponsor">Support BlockTSA</a>
+        </section>
+      {{else if .Sponsor}}{{template "sponsor"}}
       {{else if .Explorer}}<h1 class="page">Manifest explorer.</h1><p class="intro">{{.Description}}</p>
         {{template "connection" .}}{{template "explorer-values" .Explorer}}
         <p class="note">Anyone can archive public manifests indefinitely. Predictable documents can be guessed from unsalted hashes.</p>
@@ -80,9 +88,10 @@
       <div>
         <a href="/protocol">Protocol</a><a href="/docs/openapi">OpenAPI</a
         ><a href="/docs/agent-skill">Agent skill</a>
+        <a class="heart-link" href="/sponsor">{{template "heart"}}Sponsor</a>
       </div>
     </footer>
-    {{if and (not .Docs) (not .Stream)}}<noscript
+    {{if .App}}<noscript
       >Use the BlockTSA CLI or enable JavaScript to process documents
       locally.</noscript>{{end}}
   </body>

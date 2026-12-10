@@ -249,6 +249,9 @@ func handler(s *Store) http.Handler {
 		case "/statistics":
 			s.serveView(w, liveView{})
 			return
+		case "/sponsor":
+			sendPage(w, sponsorPage)
+			return
 		case "/", "/index.html", "/verify":
 			sendPage(w, appPage)
 			return

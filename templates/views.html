@@ -44,3 +44,31 @@
 <div class="pagenav" id="pagination" data-live>{{with .Previous}}<a class="secondary" id="prev" rel="prev" href="{{.}}">Previous</a>{{else}}<button class="secondary" id="prev" disabled>Previous</button>{{end}}
 {{with .Next}}<a class="secondary" id="next" rel="next" href="{{.}}">Next</a>{{else}}<button class="secondary" id="next" disabled>Next</button>{{end}}</div>
 {{end}}
+
+{{define "heart"}}<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M12 20.5S3 15 3 8.8A4.9 4.9 0 0 1 12 6a4.9 4.9 0 0 1 9 2.8c0 6.2-9 11.7-9 11.7Z"/></svg>{{end}}
+
+{{define "sponsor"}}
+<h1 class="page">Help keep BlockTSA free.</h1>
+<div class="sponsor-layout">
+  <div class="sponsor-copy">
+    <p>BlockTSA provides free, independently verifiable cryptographic timestamps to anyone, without registration or subscription.</p>
+    <p>Our mission is to make trustworthy proof of existence accessible to everyone. Blockchain transaction fees are small, but hosting, maintenance and continued development all have costs.</p>
+    <p>If BlockTSA is useful to you or your organisation, a contribution helps keep it running. Sponsorship is entirely voluntary. Everyone shares the same one-minute batches, rate limits and cryptographic assurance.</p>
+    <a class="primary heart-link" href="https://github.com/sponsors/grexie?metadata_project=blocktsa">{{template "heart"}}Sponsor on GitHub</a>
+  </div>
+  <section class="card sponsor-options" aria-labelledby="contributions">
+    <h2 id="contributions">Suggested contributions</h2>
+    <table aria-labelledby="contributions">
+      <thead><tr><th scope="col">Tier</th><th scope="col">Monthly</th><th scope="col">One-time</th></tr></thead>
+      <tbody>
+        <tr><th scope="row">Supporter</th><td>$1</td><td>$12</td></tr>
+        <tr><th scope="row">Contributor</th><td>$5</td><td>$60</td></tr>
+        <tr><th scope="row">Patron</th><td>$10</td><td>$120</td></tr>
+        <tr><th scope="row">Corporate Sponsor</th><td>$50</td><td>$600</td></tr>
+        <tr><th scope="row">Infrastructure Sponsor</th><td>$100</td><td>$1,200</td></tr>
+      </tbody>
+    </table>
+    <p class="hint">Amounts are in US dollars. One-time gifts are suggested amounts for a year of support. They are charged once.</p>
+  </section>
+</div>
+{{end}}
