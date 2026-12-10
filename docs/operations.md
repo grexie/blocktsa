@@ -26,7 +26,7 @@ Base mainnet defaults to chain 8453 and Base Sepolia to 84532. For another EVM n
 
 ## Public deployment
 
-The public instance anchors on Base Mainnet (chain ID 8453) at `0xFDa80EDC71d61eC91D105e7DA11c72c6af8B90c2`. The [deployment receipt](https://basescan.org/tx/0x9d343da082a4c3fc604e99cea01a295bd721bd29ef41dbbe72ea57b8d8035412) records the creation transaction. Use this contract as the expected emitter when verifying public proofs.
+The public instance anchors on Base Mainnet. When verifying a public v1 proof, use the chain ID and expected event emitter in the [BlockTSA v1 contract reference](https://github.com/grexie/blocktsa/blob/main/contract/README.md), which also links to the deployment transaction.
 
 ## Configuration
 
