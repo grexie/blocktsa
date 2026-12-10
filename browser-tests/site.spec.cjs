@@ -142,7 +142,9 @@ test("salted proof file verifies text, file and hash independently", async ({
     return route.continue();
   });
   await page.getByRole("button", {name:"Verify proof"}).click();
-  await expect(page.getByRole("status")).toContainText("Safe · blockchain time");
+  await expect(page.getByRole("status")).toContainText("Safe on-chain");
+  await expect(page.locator("#result time")).toContainText("UTC");
+  await page.locator("#result").screenshot({ path: info.outputPath("verify-result.png") });
   const bad={...p,merkleRoot:"0x"+"0".repeat(128)};
   const wrapped=gzipSync(JSON.stringify(bad)).toString("base64").match(/.{1,80}/g);
   await page.getByLabel("Proof file",{exact:true}).setInputFiles({...upload,buffer:Buffer.from(["--- BEGIN BLOCKTSA PROOF ---",...wrapped,"--- END BLOCKTSA PROOF ---",""].join("\n"))});
@@ -260,7 +262,7 @@ test("statistics and retained batch cards work with JavaScript disabled", async 
   await context.close();
 });
 
-test("timestamp counts down through inclusion and unlocks the proof at safe", async ({page}) => {
+test("timestamp counts down through inclusion and unlocks the proof at safe", async ({page}, info) => {
   const h="0x"+"12".repeat(32);
   const merkleRoot="0x"+createHash("sha512").update(Buffer.from("0001"+h.slice(2),"hex")).digest("hex");
   const t=new Date("2026-01-01T00:00:25Z");
@@ -287,7 +289,18 @@ test("timestamp counts down through inclusion and unlocks the proof at safe", as
   await page.clock.fastForward(12010);
   const proof=page.getByRole("button",{name:"Download proof file"});
   await expect(proof).toBeVisible();
+  await expect(page.getByRole("status").getByRole("heading", { name: "Safe on-chain" })).toBeVisible();
+  await expect(page.getByRole("term").filter({ hasText: "Document hash" })).toBeVisible();
+  await expect(page.getByRole("term").filter({ hasText: "Transaction" })).toBeVisible();
   await expect(page.getByRole("timer")).toBeHidden();
+  const outcome = page.locator("#submissionResult");
+  await expect(outcome.getByRole("button", { name: "Copy full document hash" })).toBeVisible();
+  for (const [width, scheme] of [[1280, "light"], [390, "dark"]]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.emulateMedia({ colorScheme: scheme });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await outcome.screenshot({path: info.outputPath(`timestamp-result-${scheme}.png`)});
+  }
   const downloaded=page.waitForEvent("download");
   await proof.click();
   const body=(await readFile(await (await downloaded).path(),"utf8")).trim().split("\n").slice(1,-1).join("");
