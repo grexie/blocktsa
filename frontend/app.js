@@ -82,6 +82,54 @@ function identifier(value, label, link = null) {
     '</button><span class="copy-feedback" aria-live="polite"></span></span>'
   );
 }
+const confirmations = {
+  pending: { title: "Submission received", detail: "Your hash will join the next one-minute batch." },
+  batched: { title: "Batch sealed", detail: "Waiting for the blockchain transaction." },
+  broadcast: { title: "Transaction sent", detail: "Waiting for the transaction to appear in a block." },
+  included: { title: "Included on-chain", detail: "Waiting for the block to become safe." },
+  safe: { title: "Safe on-chain", detail: "Your proof is ready to download.", tone: "confirmed" },
+  finalized: { title: "Finalized on-chain", detail: "Your proof is ready to download.", tone: "confirmed" },
+  retrying: { title: "Anchor queued for retry", detail: "BlockTSA will try again." },
+};
+
+function resultMessage(target, { title, detail, tone = "pending" }) {
+  const summary = document.createElement("div");
+  summary.className = "outcome-summary";
+  summary.dataset.tone = tone;
+  const text = document.createElement("div");
+  const heading = document.createElement("h3");
+  heading.textContent = title;
+  text.append(heading);
+  if (detail) {
+    const message = document.createElement("p");
+    message.textContent = detail;
+    text.append(message);
+  }
+  summary.append(text);
+  target.replaceChildren(summary);
+}
+
+function resultBlockTime(target, stamp) {
+  const time = new Date(stamp);
+  const label = document.createElement("dt");
+  label.textContent = "Block time";
+  const value = document.createElement("dd");
+  const formatted = document.createElement("time");
+  formatted.dateTime = time.toISOString();
+  formatted.textContent =
+    new Intl.DateTimeFormat("en-GB", {
+      year: "numeric", month: "short", day: "numeric", hour: "2-digit",
+      minute: "2-digit", second: "2-digit", hourCycle: "h23", timeZone: "UTC",
+    }).format(time) + " UTC";
+  value.append(formatted);
+  const group = document.createElement("div");
+  group.append(label, value);
+  const details = document.createElement("dl");
+  details.className = "outcome-details";
+  details.append(group);
+  target.append(details);
+}
+
 enableCopy(main);
 function sourceUI() {
   return '<div class="tabs" aria-label="Input type"><button data-mode="file" aria-pressed="true">File</button><button data-mode="text" aria-pressed="false">Text</button><button data-mode="hash" aria-pressed="false">Hash</button></div><div class="source" id="source"></div>';
@@ -143,7 +191,7 @@ async function timestamp() {
     sourceUI() +
     '<details class="settings" id="options"><summary>Hashing options</summary><div class="options" id="hashOptions"><label class="field">Algorithm ' +
     algorithms +
-    '</label><label class="check"><input type="checkbox" id="private"> Private salted hash</label></div><label class="field" id="existingSalt" hidden>Private salt for this hash (optional)<input id="providedSalt" spellcheck="false" placeholder="64 hex digits"></label><p class="hint">A salted proof includes the salt. Anyone you share it with can use it to check the original document.</p></details><p class="note" id="warning" hidden>Save your salt. You need it to verify this document.</p><div class="actionbar"><span class="privacy"><svg aria-hidden="true" width="14" height="16" viewBox="0 0 16 18" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3" y="7" width="10" height="8" rx="2"/><path d="M5 7V5a3 3 0 0 1 6 0v2"/></svg>Only the hash leaves your device.</span><button class="primary" id="submit">Create timestamp</button></div><div class="result" id="result" role="status"></div><p id="countdown" class="wait-clock" role="timer" aria-live="off" hidden></p><div class="actions" id="links"></div></section><section class="terminal"><div class="terminal-head"><h2>From the terminal</h2><select id="syntax" aria-label="Command format"><option>CLI</option><option>curl</option></select></div><div class="command"><code id="snippet"></code><button class="copy" id="copy">Copy</button></div><div class="terminal-links"><a href="/documentation">Developer docs</a><a href="/docs/agent-skill">Agent skill</a></div></section>';
+    '</label><label class="check"><input type="checkbox" id="private"> Private salted hash</label></div><label class="field" id="existingSalt" hidden>Private salt for this hash (optional)<input id="providedSalt" spellcheck="false" placeholder="64 hex digits"></label><p class="hint">A salted proof includes the salt. Anyone you share it with can use it to check the original document.</p></details><p class="note" id="warning" hidden>Save your salt. You need it to verify this document.</p><div class="actionbar"><span class="privacy"><svg aria-hidden="true" width="14" height="16" viewBox="0 0 16 18" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3" y="7" width="10" height="8" rx="2"/><path d="M5 7V5a3 3 0 0 1 6 0v2"/></svg>Only the hash leaves your device.</span><button class="primary" id="submit">Create timestamp</button></div><div class="outcome" id="submissionResult" hidden><div id="result" role="status"></div><dl class="outcome-details" id="submissionDetails" hidden></dl><p id="submissionError" class="outcome-error" role="status" hidden></p><p id="countdown" class="wait-clock" role="timer" aria-live="off" hidden></p><div class="actions outcome-actions" id="links"></div></div></section><section class="terminal"><div class="terminal-head"><h2>From the terminal</h2><select id="syntax" aria-label="Command format"><option>CLI</option><option>curl</option></select></div><div class="command"><code id="snippet"></code><button class="copy" id="copy">Copy</button></div><div class="terminal-links"><a href="/documentation">Developer docs</a><a href="/docs/agent-skill">Agent skill</a></div></section>';
   const snippet = $("#snippet");
   function command() {
     snippet.textContent =
@@ -219,9 +267,15 @@ async function timestamp() {
     stopClock();
     const gen = ++generation;
     $("#links").replaceChildren();
-    const out = $("#result"),
-      btn = $("#submit");
+    const out = $("#result");
+    const refs = $("#submissionDetails");
+    const error = $("#submissionError");
+    const btn = $("#submit");
     btn.disabled = true;
+    $("#submissionResult").hidden = false;
+    refs.hidden = true;
+    error.hidden = true;
+    resultMessage(out, { title: "Preparing your hash" });
     let salt = null;
     try {
       const a = $("#algorithm").value;
@@ -232,7 +286,6 @@ async function timestamp() {
         salt = raw(supplied);
       } else if (mode !== "hash" && $("#private").checked)
         salt = crypto.getRandomValues(new Uint8Array(32));
-      out.textContent = "Calculating hash…";
       const h = await selectedHash(a, salt);
       const privateData = salt
         ? { salt: hex(salt), hashing: "blocktsa-salted-v1" }
@@ -250,33 +303,22 @@ async function timestamp() {
       ).json();
       const receiptLink = document.createElement("a");
       receiptLink.href = "/" + h + "/status";
-      receiptLink.textContent = "View submission status";
+      receiptLink.textContent = "Submission status";
       receiptLink.className = "actionlink";
       $("#links").append(receiptLink);
       async function show(st) {
         if (gen !== generation) return;
-        out.textContent =
-          ({
-            pending: "Received. Waiting for the minute to close.",
-            batched: "Batched. Waiting for the blockchain transaction.",
-            broadcast: "Transaction sent. Waiting for inclusion.",
-            included:
-              "Included in a block. Waiting for the block to become safe.",
-            safe: "Safe on-chain. Your proof file is ready to download.",
-            finalized: "Finalized. Your proof file is ready to download.",
-            retrying: "Queued for another anchoring attempt.",
-          }[st.status] || st.status) + " ";
-        if (h.length === 130)
-          out.insertAdjacentHTML("beforeend", identifier(h, "SHA-512 hash"));
-        else out.append(h);
+        error.hidden = true;
+        resultMessage(out, confirmations[st.status] ?? { title: "Checking submission" });
         const m = st.status === "pending" ? null : st.batches[0];
-        if (m?.transaction) {
-          out.append(" · ");
-          out.insertAdjacentHTML(
-            "beforeend",
-            identifier(m.transaction, "transaction ID", explorer(m)),
-          );
-        }
+        refs.innerHTML =
+          '<div><dt>Document hash</dt><dd>' +
+          identifier(h, "document hash") +
+          '</dd></div>' +
+          (m?.transaction
+            ? '<div><dt>Transaction</dt><dd>' + identifier(m.transaction, "transaction ID", explorer(m)) + '</dd></div>'
+            : "");
+        refs.hidden = false;
         if (m && (m.status === "safe" || m.finalized)) {
           stopClock();
           const bundle = document.createElement("button");
@@ -296,10 +338,11 @@ async function timestamp() {
                 "text/plain;charset=utf-8",
               );
             } catch (e) {
-              out.textContent = e.message;
+              error.textContent = e.message;
+              error.hidden = false;
             }
           };
-          $("#links").append(bundle);
+          $("#links").prepend(bundle);
           return;
         }
         const boundary = Date.parse(st.nextBatchAt) - serverOffsetMs;
@@ -317,7 +360,8 @@ async function timestamp() {
             await show(fresh);
           } catch (e) {
             if (gen !== generation) return;
-            out.textContent = e.message + " · Checking again.";
+            error.textContent = e.message;
+            error.hidden = false;
             countTo("Retry in", Date.now() + 12000);
             timer = setTimeout(poll, 12000);
           }
@@ -326,7 +370,7 @@ async function timestamp() {
       }
       await show(status);
     } catch (e) {
-      out.textContent = e.message;
+      resultMessage(out, { title: "Timestamp unavailable", detail: e.message, tone: "error" });
     } finally {
       btn.disabled = false;
     }
@@ -338,7 +382,7 @@ async function verify() {
     sourceUI() +
     '<label class="field">Hash algorithm' +
     algorithms +
-    '</label><label class="field">Proof file<input type="file" id="proofFile"></label><p class="hint"><a href="/docs/proof-file">Proof file format</a></p><details id="settings"><summary>Blockchain and hashing settings</summary><label class="field">RPC endpoint<input type="url" id="rpc" value="https://mainnet.base.org"></label><label class="field">Chain ID<input type="text" id="chain" value="8453"></label><label class="field">Contract address<input type="text" id="address" placeholder="0x…"></label><label class="field">Private salt (hex, if used)<input type="text" id="salt"></label></details><button class="primary" id="check">Verify proof →</button><div class="result" id="result" role="status"></div></section><aside class="aside"><h2>Verification steps</h2><ol class="steps">' +
+    '</label><label class="field">Proof file<input type="file" id="proofFile"></label><p class="hint"><a href="/docs/proof-file">Proof file format</a></p><details id="settings"><summary>Blockchain and hashing settings</summary><label class="field">RPC endpoint<input type="url" id="rpc" value="https://mainnet.base.org"></label><label class="field">Chain ID<input type="text" id="chain" value="8453"></label><label class="field">Contract address<input type="text" id="address" placeholder="0x…"></label><label class="field">Private salt (hex, if used)<input type="text" id="salt"></label></details><button class="primary" id="check">Verify proof →</button><div class="outcome" id="result" role="status"></div></section><aside class="aside"><h2>Verification steps</h2><ol class="steps">' +
     [
       "Document hash calculated",
       "Document hash matches the proof",
@@ -391,11 +435,11 @@ async function verify() {
       if (p.chainId === 8453 && rpc.value === "https://sepolia.base.org")
         rpc.value = "https://mainnet.base.org";
       fillHash();
-      $("#result").textContent = "Proof file loaded.";
+      resultMessage($("#result"), { title: "Proof file loaded" });
     } catch (e) {
       if (input.files[0] !== file) return;
       loadError = e;
-      $("#result").textContent = "Could not read the proof file. " + e.message;
+      resultMessage($("#result"), { title: "Could not open proof", detail: e.message, tone: "error" });
     } finally {
       if (input.files[0] === file) $("#check").disabled = !!loadError;
     }
@@ -407,10 +451,9 @@ async function verify() {
     btn.disabled = true;
     const steps = [...document.querySelectorAll(".steps li")];
     for (const s of steps) s.classList.remove("passed");
-    const step = (i, time) => {
-      if (input.files[0] !== f) return;
-      steps[i].classList.add("passed");
-      if (time) $("#result").textContent = "Included " + time;
+    const result = $("#result");
+    const step = (i) => {
+      if (input.files[0] === f) steps[i].classList.add("passed");
     };
     let localVerified = false;
     try {
@@ -427,16 +470,28 @@ async function verify() {
       step(2);
       localVerified = true;
       if (input.files[0] === f)
-        $("#result").textContent = "Merkle inclusion verified locally. Checking the blockchain.";
+        resultMessage(result, { title: "Local inclusion verified", detail: "Checking blockchain evidence." });
       if (String(proofInput.chainId) !== $("#chain").value.trim() ||
           proofInput.contract.toLowerCase() !== $("#address").value.trim().toLowerCase())
         throw Error("Chain or contract differs from the proof file.");
       const { time, state } = await chainVerify($("#rpc").value, proofInput, step);
-      if (input.files[0] === f)
-        $("#result").textContent = state + " · blockchain time " + time;
+      if (input.files[0] === f) {
+        const { title, tone } = confirmations[state.toLowerCase()];
+        const detail = {
+          Included: "The transaction is in a canonical block. Safety is pending.",
+          Safe: "The proof matches the blockchain. Finality is pending.",
+          Finalized: "The proof matches a finalized blockchain commitment.",
+        }[state];
+        resultMessage(result, { title, detail, tone });
+        resultBlockTime(result, time);
+      }
     } catch (e) {
       if (input.files[0] === f)
-        $("#result").textContent = (localVerified ? "Merkle inclusion verified locally. Blockchain verification failed. " : "") + e.message;
+        resultMessage(result, {
+          title: localVerified ? "Local inclusion verified" : "Proof could not be verified",
+          detail: localVerified ? "Blockchain verification failed. " + e.message : e.message,
+          tone: "error",
+        });
     } finally {
       if (input.files[0] === f) btn.disabled = false;
     }
