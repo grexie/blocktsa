@@ -6,7 +6,7 @@
 
 Free, open-source blockchain timestamping. One Go binary, one bbolt database and one event-only EVM contract. Default network: Base Mainnet. Public service domain: **blocktsa.com**. Each instance configures its own contract.
 
-Hash a file locally. BlockTSA puts that hash in a sorted text manifest and records the manifest's full SHA-512 digest on-chain. Save the manifest and verify the commitment with your own node, even if the submitting instance disappears.
+Hash a file locally. BlockTSA includes that hash in a deterministic SHA-512 Merkle tree and records the root on-chain. Save your inclusion proof and verify it with your own node, even if the submitting instance disappears.
 
 ## Build and use
 
@@ -15,19 +15,19 @@ CGO_ENABLED=0 go build -trimpath -o blocktsa .
 ./blocktsa version
 ./blocktsa submit document.pdf
 ./blocktsa status 0xHASH
-./blocktsa download 0xHASH > manifest.txt
-./blocktsa verify document.pdf --proof saved.proof \
+./blocktsa download 0xHASH > saved.txt
+./blocktsa verify document.pdf --proof saved.txt \
   --rpc "$RPC" --chain-id "$CHAIN_ID" --contract "$CONTRACT"
 ```
 
-The submit client defaults to SHA-512 and the public service URL. Use `--service URL` for another instance. Verification reads the blockchain directly. Set `--tx` with a standalone manifest, or use event search on a node supporting historical log queries. Use `--algorithm sha256` for SHA-256 evidence.
+The submit client defaults to SHA-512 and the public service URL. Use `--service URL` for another instance. Verification reads the blockchain directly. Use `--algorithm sha256` for SHA-256 evidence.
 
 ## Service behavior
 
 - UTC minute windows include their start and exclude their end. Empty minutes generate no bytes, digest, outbox work or blockchain transaction. Restarts collate each missed nonempty minute independently.
 - One new SHA-256 or SHA-512 per distinct IP per UTC minute by default. Pending and 48-hour duplicate submissions reuse the existing record. A separate shared ceiling admits 15 API requests per IP per UTC minute.
 - Document bytes and salts stay on the client. The downloaded proof file contains chain metadata and any private salt. Unsalted hashes of predictable data can be guessed.
-- Acknowledged submissions, manifests, signed transactions and retry state survive restarts. Completed manifests expire 30 days after observed finality by default.
+- Acknowledged submissions, Merkle batches, signed transactions and retry state survive restarts. Finalized batches expire 30 days after observed finality by default.
 - Any account may submit the same commitment. Verification checks the expected contract and chain, inclusion, block time and finality.
 
 ## Sponsorship
@@ -56,7 +56,7 @@ For persistent service operation, create an encrypted wallet, configure the fund
 
 ## Reference
 
-- [Manifest protocol](PROTOCOL.md) and [proof file format](docs/proof-file.md)
+- [Merkle protocol](PROTOCOL.md) and [proof file format](docs/proof-file.md)
 - [API examples](docs/api.md) and [OpenAPI](docs/openapi.json)
 - [Architecture and recovery](docs/architecture.md)
 - [Operator guide](docs/operations.md)

@@ -56,7 +56,7 @@ func TestStatisticsEvents(t *testing.T) {
 	}
 }
 
-func TestLiveManifestCursorAndStatus(t *testing.T) {
+func TestLiveBatchCursorAndStatus(t *testing.T) {
 	s := testStore(t)
 	older, ok := s.feed.subscribe("reader", liveView{before: 2, limit: 1})
 	if !ok {
@@ -65,15 +65,15 @@ func TestLiveManifestCursorAndStatus(t *testing.T) {
 	first, _ := s.feed.subscribe("reader", liveView{limit: 1})
 	defer s.feed.unsubscribe(older)
 	defer s.feed.unsubscribe(first)
-	read := func(sub *subscription) []Manifest {
+	read := func(sub *subscription) []MerkleBatch {
 		t.Helper()
 		select {
 		case raw := <-sub.updates:
-			var records []Manifest
+			var records []MerkleBatch
 			must(t, json.Unmarshal(raw, &records))
 			return records
 		case <-time.After(time.Second):
-			t.Fatal("missing manifest page update")
+			t.Fatal("missing batch page update")
 		}
 		return nil
 	}
@@ -88,14 +88,14 @@ func TestLiveManifestCursorAndStatus(t *testing.T) {
 	if read(first)[0].ID != 2 || read(older)[0].ID != 1 {
 		t.Fatal("wrong cursor")
 	}
-	job, manifest, err := s.loadJob(1)
+	job, batch, err := s.loadJob(1)
 	must(t, err)
-	manifest.Status = "broadcast"
-	manifest.Transaction = "0x" + strings.Repeat("a", 64)
-	must(t, s.record(job, manifest, now))
+	batch.Status = "broadcast"
+	batch.Transaction = "0x" + strings.Repeat("a", 64)
+	must(t, s.record(job, batch, now))
 	s.publish(true)
-	if got := read(older)[0]; got.Transaction != manifest.Transaction || got.Status != "broadcast" {
-		t.Fatal("stale manifest")
+	if got := read(older)[0]; got.Transaction != batch.Transaction || got.Status != "broadcast" {
+		t.Fatal("stale batch")
 	}
 	select {
 	case <-first.updates:

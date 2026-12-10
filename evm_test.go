@@ -87,7 +87,7 @@ func TestLocalLifecycle(t *testing.T) {
 	s, e = openStore(c)
 	must(t, e)
 	defer s.db.Close()
-	st, e := s.Status(h, "document")
+	st, e := s.Status(h)
 	must(t, e)
 	if st.State != "pending" {
 		t.Fatal(st)
@@ -179,12 +179,12 @@ func TestLocalLifecycle(t *testing.T) {
 	must(t, e)
 	sim.Commit()
 	must(t, ch.step(ctx, ec, s, id, now.Add(4*time.Minute)))
-	st, e = s.Status(h, "document")
+	st, e = s.Status(h)
 	must(t, e)
-	if st.Manifests[0].Timestamp == nil {
+	if st.Batches[0].Timestamp == nil {
 		t.Fatal("missing block time")
 	}
-	if !st.Manifests[0].Finalized {
+	if !st.Batches[0].Finalized {
 		must(t, sim.Fork(parent.Hash()))
 		sim.Rollback()
 		sim.Commit()
@@ -194,35 +194,46 @@ func TestLocalLifecycle(t *testing.T) {
 	for i := 0; i < 80; i++ {
 		sim.Commit()
 	}
-	st, e = s.Status(h, "document")
+	st, e = s.Status(h)
 	must(t, e)
-	if !st.Manifests[0].Finalized {
+	if !st.Batches[0].Finalized {
 		must(t, ch.step(ctx, ec, s, id, now.Add(6*time.Minute)))
 	}
-	st, e = s.Status(h, "document")
+	st, e = s.Status(h)
 	must(t, e)
 	if st.State != "finalized" { // Orphaned transaction may first need a rebroadcast.
 		for i := 0; i < 80; i++ {
 			sim.Commit()
 		}
 		must(t, ch.step(ctx, ec, s, id, now.Add(7*time.Minute)))
-		st, e = s.Status(h, "document")
+		st, e = s.Status(h)
 		must(t, e)
 	}
 	if st.State != "finalized" {
 		t.Fatal(st)
 	}
-	m = st.Manifests[0]
+	m = st.Batches[0]
 	web = httptest.NewServer(handler(s))
 	defer web.Close()
 	c.Service = web.URL
 	var data strings.Builder
-	must(t, fetch(ctx, c, "GET", "/"+external(h)+"/manifest", &data))
-	manifest := filepath.Join(dir, "manifest.txt")
-	must(t, os.WriteFile(manifest, []byte(data.String()), 0600))
-	must(t, fileCommand(ctx, c, []string{"verify", doc, "--manifest", manifest, "--tx", m.Transaction}))
-	if _, e = inspect(ctx, ec, common.HexToAddress(c.Contract), make([]byte, 64), common.HexToHash(m.Transaction)); e == nil {
-		t.Fatal("accepted wrong digest")
+	must(t, fetch(ctx, c, "GET", "/"+external(h)+"/proof", &data))
+	p, e := decodeProof([]byte(data.String()))
+	must(t, e)
+	proofFile := filepath.Join(dir, "saved.txt")
+	f, e := os.Create(proofFile)
+	must(t, e)
+	must(t, writeProof(f, p))
+	must(t, f.Close())
+	must(t, fileCommand(ctx, c, []string{"verify", doc, "--proof", proofFile}))
+	if _, e = inspect(ctx, ec, common.HexToAddress(c.Contract), make([]byte, 64), common.HexToHash(m.Transaction), p.LogIndex); e == nil {
+		t.Fatal("accepted wrong root")
+	}
+	wrongIndex := *p.LogIndex + 1
+	root, e := parseHash(m.MerkleRoot)
+	must(t, e)
+	if _, e = inspect(ctx, ec, common.HexToAddress(c.Contract), root, common.HexToHash(m.Transaction), &wrongIndex); e == nil {
+		t.Fatal("accepted wrong log index")
 	}
 	_, fresh, e := s.Submit(h, "local", now.Add(time.Hour))
 	must(t, e)
@@ -235,15 +246,15 @@ func TestLocalLifecycle(t *testing.T) {
 		t.Fatal("resubmission refused")
 	}
 	must(t, s.Prune(m.Expires.Add(-time.Nanosecond)))
-	before, e := s.Status(h, "document")
+	before, e := s.Status(h)
 	must(t, e)
-	if len(before.Manifests) != 1 {
+	if len(before.Batches) != 1 {
 		t.Fatal("premature retention expiry")
 	}
 	must(t, s.Prune(m.Expires.Add(time.Second)))
-	st, e = s.Status(h, "document")
+	st, e = s.Status(h)
 	must(t, e)
-	if st.State != "pending" || len(st.Manifests) != 0 {
+	if st.State != "pending" || len(st.Batches) != 0 {
 		t.Fatal(st)
 	}
 	// A different finalized transaction consumes the reserved nonce. Reconcile before signing again.
@@ -280,5 +291,5 @@ func TestLocalLifecycle(t *testing.T) {
 	if next.Nonce != conflict.Nonce+1 {
 		t.Fatal("nonce recovery")
 	}
-	t.Logf("canonical proof on local chain 1337, block %d, %d bytes, cost %s wei", m.BlockNumber, m.Size, m.Cost)
+	t.Logf("canonical proof on local chain 1337, block %d, %d bytes, cost %s wei", m.BlockNumber, len(data.String()), m.Cost)
 }

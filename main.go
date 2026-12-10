@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/hex"
 	"errors"
@@ -15,7 +16,6 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/ethereum/go-ethereum"
 	"github.com/ethereum/go-ethereum/accounts/keystore"
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/crypto"
@@ -32,8 +32,8 @@ blocktsa wallet create|address|balance manage an encrypted wallet
 blocktsa deploy --chain base-sepolia   deploy the embedded contract
 blocktsa submit FILE [--algorithm sha512] [--salt HEX]
 blocktsa status 0xHASH
-blocktsa download 0xHASH               write exact manifest to stdout
-blocktsa verify FILE --manifest PATH [--proof proof.json | --tx 0xTX]
+blocktsa download 0xHASH [--salt HEX]  write an armored proof to stdout
+blocktsa verify FILE --proof saved.txt
 blocktsa stats | compact NEW_DB | version
 
 Configuration: BLOCKTSA_CONFIG points to a JSON object of string options.
@@ -101,137 +101,131 @@ func readLimited(path string, limit int64) ([]byte, error) {
 	return b, e
 }
 
-type Proof struct {
-	Manifest
-	DocumentHash  string `json:"documentHash"`
-	HashAlgorithm string `json:"hashAlgorithm"`
-	Salt          string `json:"salt"`
-	Hashing       string `json:"hashing"`
-}
-
 func fileCommand(ctx context.Context, c Config, args []string) error {
 	if len(args) < 2 {
 		return errors.New("document path required")
 	}
 	f := flag.NewFlagSet(args[0], flag.ContinueOnError)
-	alg := f.String("algorithm", "sha512", "hash algorithm")
-	saltHex := f.String("salt", "", "32-byte salt in hexadecimal")
-	manifest := f.String("manifest", "manifest.txt", "manifest path")
-	proof := f.String("proof", "", "BlockTSA proof file or proof JSON metadata")
-	tx := f.String("tx", "", "transaction hash")
-	if e := f.Parse(args[2:]); e != nil {
-		return e
+	var p Proof
+	var algorithm, saltHex, path string
+	if args[0] == "submit" {
+		f.StringVar(&algorithm, "algorithm", "sha512", "hash algorithm")
+		f.StringVar(&saltHex, "salt", "", "32-byte salt in hexadecimal")
+	} else {
+		f.StringVar(&path, "proof", "", "armored BlockTSA proof file")
+	}
+	if err := f.Parse(args[2:]); err != nil {
+		return err
 	}
 	if f.NArg() != 0 {
 		return errors.New("unexpected argument")
 	}
-	var meta Proof
-	var embedded []byte
-	if *proof != "" {
-		if args[0] != "verify" {
-			return errors.New("proof metadata is for verification")
+	if args[0] == "verify" {
+		if path == "" {
+			return errors.New("provide --proof and an armored BlockTSA proof")
 		}
-		var e error
-		meta, embedded, e = readProof(*proof)
-		if e != nil {
-			return e
+		var err error
+		p, err = readProof(path)
+		if err != nil {
+			return err
 		}
-		if meta.HashAlgorithm != "" {
-			*alg = meta.HashAlgorithm
-		}
-		if meta.Salt != "" {
-			if meta.Hashing != "blocktsa-salted-v1" {
-				return errors.New("unsupported salting procedure")
-			}
-			*saltHex = meta.Salt
-		}
-		if *tx == "" {
-			*tx = meta.Transaction
-		}
-		if c.Contract == "" {
-			c.Contract = meta.Contract
-		}
-		if meta.ChainID != c.ChainID {
-			return errors.New("proof chain ID differs from configured chain")
-		}
+		algorithm, saltHex = p.HashAlgorithm, p.Salt
 	}
 	var salt []byte
-	var e error
-	if *saltHex != "" {
-		salt, e = hex.DecodeString(strings.TrimPrefix(*saltHex, "0x"))
-		if e != nil {
+	if saltHex != "" {
+		var err error
+		salt, err = hex.DecodeString(strings.TrimPrefix(saltHex, "0x"))
+		if err != nil {
 			return errors.New("invalid salt")
 		}
 	}
-	doc, e := os.Open(args[1])
-	if e != nil {
-		return e
+	doc, err := os.Open(args[1])
+	if err != nil {
+		return err
 	}
 	defer doc.Close()
-	h, e := document(doc, *alg, salt)
-	if e != nil {
-		return e
+	h, err := document(doc, algorithm, salt)
+	if err != nil {
+		return err
 	}
 	if args[0] == "submit" {
 		return fetch(ctx, c, "POST", "/submit/"+external(h), os.Stdout)
 	}
-	data := embedded
-	if data == nil {
-		data, e = readLimited(*manifest, maxManifest)
-		if e != nil {
-			return e
-		}
+	if p.DocumentHash != external(h) {
+		return errors.New("document hash mismatch")
 	}
-	d, e := checkManifest(data, h)
-	if e != nil {
-		return e
+	fmt.Fprintln(os.Stderr, "Local document hash and Merkle inclusion verified.")
+	if c.Contract == "" {
+		c.Contract = p.Contract
 	}
-	addr, e := contractAddr(c)
-	if e != nil {
-		return e
+	addr, err := contractAddr(c)
+	if err != nil {
+		return err
 	}
-	if *proof != "" && (meta.DocumentHash != "" && meta.DocumentHash != external(h) || meta.Digest != external(d) || !strings.EqualFold(meta.Contract, addr.Hex())) {
-		return errors.New("local data differs from proof metadata")
+	if p.ChainID != c.ChainID || !strings.EqualFold(p.Contract, addr.Hex()) {
+		return errors.New("proof differs from configured chain or contract")
 	}
+	root, _ := parseHash(p.MerkleRoot)
 	ch := Chain{cfg: c}
 	var ev Evidence
-	e = ch.with(ctx, func(ctx context.Context, client *ethclient.Client) error {
-		hash := *tx
-		if hash == "" {
-			logs, e := client.FilterLogs(ctx, ethereum.FilterQuery{Addresses: []common.Address{addr}, Topics: [][]common.Hash{{eventTopic}, {common.BytesToHash(d[:32])}, {common.BytesToHash(d[32:])}}})
-			if e != nil {
-				return errors.New("event search unavailable; specify --tx")
-			}
-			if len(logs) == 0 {
-				return errMissing
-			}
-			hash = logs[len(logs)-1].TxHash.Hex()
-		}
-		raw, e := parseHash(hash)
-		if e != nil || len(raw) != 32 {
-			return errors.New("invalid transaction hash")
-		}
-		ev, e = inspect(ctx, client, addr, d, common.BytesToHash(raw))
-		if e != nil {
-			return e
+	err = ch.with(ctx, func(ctx context.Context, client *ethclient.Client) error {
+		var err error
+		ev, err = inspect(ctx, client, addr, root, common.HexToHash(p.Transaction), p.LogIndex)
+		if err != nil {
+			return err
 		}
 		if ev.Log == nil {
 			return errors.New("transaction reverted")
 		}
-		if *proof != "" && (meta.BlockHash != ev.Header.Hash().Hex() || meta.BlockNumber != ev.Header.Number.Uint64() || meta.LogIndex == nil || *meta.LogIndex != ev.Log.Index || meta.Timestamp == nil || !meta.Timestamp.Equal(time.Unix(int64(ev.Header.Time), 0)) || !strings.EqualFold(meta.Transaction, hash)) {
+		if p.BlockHash != ev.Header.Hash().Hex() || *p.BlockNumber != ev.Header.Number.Uint64() ||
+			!p.Timestamp.Equal(time.Unix(int64(ev.Header.Time), 0)) {
 			return errors.New("chain evidence differs from proof metadata")
 		}
 		return nil
 	})
-	if e != nil {
-		return e
+	if err != nil {
+		return err
 	}
-	fmt.Printf("%s • %s • block %d • %s\n", ev.State, external(d), ev.Header.Number, time.Unix(int64(ev.Header.Time), 0).UTC().Format(time.RFC3339))
-	if ev.State != "finalized" && !(embedded != nil && ev.State == "safe") {
-		return errors.New("inclusion verified; finality pending")
+	fmt.Printf("%s • %s • block %d • %s\n", ev.State, p.MerkleRoot, ev.Header.Number, p.Timestamp.UTC().Format(time.RFC3339))
+	if ev.State == "included" {
+		return errors.New("canonical inclusion verified; safety pending")
 	}
 	return nil
 }
+
+func downloadProof(ctx context.Context, c Config, args []string) error {
+	if len(args) == 0 {
+		return errors.New("provide one document hash")
+	}
+	h, err := parseHash(args[0])
+	if err != nil {
+		return err
+	}
+	f := flag.NewFlagSet("download", flag.ContinueOnError)
+	salt := f.String("salt", "", "32-byte local private salt")
+	if err := f.Parse(args[1:]); err != nil {
+		return err
+	}
+	if f.NArg() != 0 {
+		return errors.New("unexpected argument")
+	}
+	var data bytes.Buffer
+	if err := fetch(ctx, c, "GET", "/"+external(h)+"/proof", &data); err != nil {
+		return err
+	}
+	p, err := decodeProof(data.Bytes())
+	if err != nil {
+		return err
+	}
+	if p.DocumentHash != external(h) || p.Salt != "" {
+		return errors.New("unexpected proof from service")
+	}
+	if *salt != "" {
+		p.Hashing, p.Salt = "blocktsa-salted-v1", strings.ToLower(strings.TrimPrefix(*salt, "0x"))
+	}
+	return writeProof(os.Stdout, p)
+}
+
 func run(ctx context.Context, args []string) error {
 	c, args, e := configuration(args)
 	if e != nil {
@@ -261,7 +255,9 @@ func run(ctx context.Context, args []string) error {
 		return fetch(ctx, c, "GET", "/stats", os.Stdout)
 	case "submit", "verify":
 		return fileCommand(ctx, c, args)
-	case "status", "download":
+	case "download":
+		return downloadProof(ctx, c, args[1:])
+	case "status":
 		if len(args) != 2 {
 			return errors.New("provide one hash")
 		}
@@ -269,11 +265,7 @@ func run(ctx context.Context, args []string) error {
 		if e != nil {
 			return e
 		}
-		suffix := "status"
-		if args[0] == "download" {
-			suffix = "manifest"
-		}
-		return fetch(ctx, c, "GET", "/"+external(h)+"/"+suffix, os.Stdout)
+		return fetch(ctx, c, "GET", "/"+external(h)+"/status", os.Stdout)
 	case "wallet", "deploy":
 		if args[0] == "wallet" && len(args) != 2 {
 			return errors.New("choose wallet create, address or balance")

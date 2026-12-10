@@ -2,56 +2,67 @@ package main
 
 import (
 	"bytes"
-	"compress/gzip"
-	"crypto/sha512"
-	"encoding/base64"
-	"encoding/hex"
 	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
-func TestProofEnvelope(t *testing.T) {
-	doc := strings.Repeat("12", 32)
-	manifest := doc + "\n"
-	d := sha512.Sum512([]byte(manifest))
-	fields := map[string]any{"version": 1, "manifest": manifest, "sha512sum": hex.EncodeToString(d[:]), "documentHash": "0x" + doc, "hashAlgorithm": "sha256", "chain": "base", "chainId": 8453,
-		"contract": "0x" + strings.Repeat("ab", 20), "transaction": "0x" + doc, "blockHash": "0x" + strings.Repeat("34", 32), "blockNumber": 10, "logIndex": 0, "timestamp": "2026-01-01T10:00:00Z", "salt": doc, "hashing": "blocktsa-salted-v1"}
-	armor := func(payload []byte) string {
-		var b bytes.Buffer
-		z := gzip.NewWriter(&b)
-		_, err := z.Write(payload)
-		must(t, err)
-		must(t, z.Close())
-		encoded := base64.StdEncoding.EncodeToString(b.Bytes())
-		lines := []string{proofBegin}
-		for len(encoded) > 80 {
-			lines = append(lines, encoded[:80])
-			encoded = encoded[80:]
-		}
-		return strings.Join(append(lines, encoded, proofEnd, ""), "\n")
-	}
-	data, err := json.Marshal(fields)
+func sampleProof(t testing.TB, h []byte, leaves [][]byte) Proof {
+	t.Helper()
+	ordered, nodes, err := buildTree(leaves)
 	must(t, err)
-	valid := armor(data)
-	path := filepath.Join(t.TempDir(), "example.proof")
-	for _, form := range []string{valid, strings.TrimSuffix(valid, "\n"), strings.ReplaceAll(valid, "\n", "\r\n")} {
-		must(t, os.WriteFile(path, []byte(form), 0600))
-		p, m, err := readProof(path)
-		must(t, err)
-		if string(m) != manifest || p.Network != "base" || p.ChainID != 8453 || p.Salt != doc || p.LogIndex == nil || *p.LogIndex != 0 {
-			t.Fatal("lost proof metadata")
+	for i, leaf := range ordered {
+		if bytes.Equal(h, leaf) {
+			path, err := makePath(i, len(ordered), func(n int) []byte { return nodes[n][:] })
+			must(t, err)
+			now := time.Unix(1, 0).UTC()
+			logIndex := uint(0)
+			block := uint64(1)
+			return Proof{1, commitmentAlgorithm, external(h), hashAlgorithm(len(h)), external(nodes[0][:]), &i, len(ordered), path, "0x" + strings.Repeat("12", 32), "0x" + strings.Repeat("ab", 20), "base", 8453, &block, "0x" + strings.Repeat("34", 32), &logIndex, &now, "", ""}
 		}
 	}
-	fields["sha512sum"] = strings.Repeat("0", 128)
-	wrong, err := json.Marshal(fields)
+	t.Fatal("document missing from fixture")
+	return Proof{}
+}
+
+func TestArmoredProof(t *testing.T) {
+	h := bytes.Repeat([]byte{1}, 32)
+	p := sampleProof(t, h, [][]byte{h})
+	p.Hashing, p.Salt = "blocktsa-salted-v1", strings.Repeat("ab", 32)
+	var out bytes.Buffer
+	must(t, writeProof(&out, p))
+	path := filepath.Join(t.TempDir(), "saved.txt")
+	for _, text := range []string{out.String(), strings.ReplaceAll(out.String(), "\n", "\r\n"), strings.TrimSuffix(out.String(), "\n")} {
+		must(t, os.WriteFile(path, []byte(text), 0600))
+		got, err := readProof(path)
+		must(t, err)
+		if got.MerkleProof == nil || len(got.MerkleProof) != 0 || got.MerkleRoot != p.MerkleRoot || got.Salt != p.Salt {
+			t.Fatal(got)
+		}
+	}
+	raw, err := json.Marshal(p)
 	must(t, err)
-	for _, form := range []string{strings.Replace(valid, "\n", "\nZ\n", 1), strings.Replace(valid, proofEnd, "", 1), armor(wrong), armor(bytes.Repeat([]byte(" "), maxProofPayload+1))} {
-		must(t, os.WriteFile(path, []byte(form), 0600))
-		if _, _, err := readProof(path); err == nil {
-			t.Fatal("accepted malformed proof")
+	for _, bad := range []string{
+		`{"version":1,` + string(raw[1:]),
+		`{"unknown":1,` + string(raw[1:]),
+		strings.Replace(string(raw), `"leafIndex":0`, `"leafIndex":null`, 1),
+		strings.Replace(string(raw), `"leafIndex":0`, `"leafIndex":"0"`, 1),
+		strings.Replace(string(raw), `"merkleProof":[]`, `"merkleProof":null`, 1),
+		strings.Replace(string(raw), `"leafCount":1`, `"leafCount":1048577`, 1),
+		strings.Replace(string(raw), `"hashing":"blocktsa-salted-v1"`, `"hashing":""`, 1),
+		strings.Repeat(" ", maxProofPayload+1) + string(raw),
+	} {
+		if _, err := decodeProof([]byte(bad)); err == nil {
+			t.Fatal("accepted malformed proof data")
+		}
+	}
+	for _, bad := range []string{string(raw), strings.Replace(out.String(), proofEnd, "", 1), strings.Replace(out.String(), "\n", "\nZ\n", 1)} {
+		must(t, os.WriteFile(path, []byte(bad), 0600))
+		if _, err := readProof(path); err == nil {
+			t.Fatal("accepted malformed envelope")
 		}
 	}
 }

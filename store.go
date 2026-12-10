@@ -5,7 +5,6 @@ import (
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
-	"crypto/sha512"
 	"encoding/binary"
 	"encoding/json"
 	"errors"
@@ -30,12 +29,11 @@ type Store struct {
 	started time.Time
 	feed    liveFeed
 }
-type Manifest struct {
+type MerkleBatch struct {
 	WindowStart time.Time  `json:"windowStart"`
 	WindowEnd   time.Time  `json:"windowEnd"`
 	ID          uint64     `json:"id"`
-	Digest      string     `json:"digest"`
-	Algorithm   string     `json:"algorithm"`
+	MerkleRoot  string     `json:"merkleRoot"`
 	Status      string     `json:"status"`
 	ChainID     int64      `json:"chainId"`
 	Network     string     `json:"network"`
@@ -46,21 +44,19 @@ type Manifest struct {
 	BlockHash   string     `json:"blockHash,omitempty"`
 	Timestamp   *time.Time `json:"timestamp,omitempty"`
 	Finalized   bool       `json:"finalized"`
-	Entries     int        `json:"entries"`
-	Size        int        `json:"size"`
-	URL         string     `json:"manifestUrl"`
+	LeafCount   int        `json:"leafCount"`
 	Created     time.Time  `json:"createdAt"`
 	Expires     *time.Time `json:"expiresAt,omitempty"`
 	Cost        string     `json:"costWei,omitempty"`
 }
 type Status struct {
-	Hash        string     `json:"hash"`
-	State       string     `json:"status"`
-	Submitted   *time.Time `json:"submittedAt,omitempty"`
-	Next        *time.Time `json:"nextBatchAt,omitempty"`
-	StatusURL   string     `json:"statusUrl"`
-	ManifestURL string     `json:"manifestUrl"`
-	Manifests   []Manifest `json:"manifests"`
+	Hash      string        `json:"hash"`
+	State     string        `json:"status"`
+	Submitted *time.Time    `json:"submittedAt,omitempty"`
+	Next      *time.Time    `json:"nextBatchAt,omitempty"`
+	StatusURL string        `json:"statusUrl"`
+	ProofURL  string        `json:"proofUrl"`
+	Batches   []MerkleBatch `json:"batches"`
 }
 type Job struct {
 	IncludedFee *includedCost `json:",omitempty"`
@@ -75,7 +71,7 @@ type Job struct {
 	Observed    bool
 }
 
-var buckets = []string{"pending", "fifo", "windows", "bytes", "meta", "doc", "digest", "rates", "requests", "expiry", "jobs", "due", "settings", "stats", "costs", "recent", "included-fees"}
+var buckets = []string{"pending", "fifo", "windows", "nodes", "leaves", "batches", "documents", "rates", "requests", "expiry", "jobs", "due", "settings", "stats", "costs", "recent", "included-fees"}
 
 func openStore(c Config) (*Store, error) {
 	if e := os.MkdirAll(filepath.Dir(c.DB), 0700); e != nil {
@@ -86,12 +82,20 @@ func openStore(c Config) (*Store, error) {
 		return nil, e
 	}
 	e = db.Update(func(t *bolt.Tx) error {
+		if bucket(t, "settings") == nil || string(bucket(t, "settings").Get([]byte("format"))) != commitmentAlgorithm {
+			if first, _ := t.Cursor().First(); first != nil {
+				return errors.New("database format mismatch; initialize an empty database")
+			}
+		}
 		for _, n := range buckets {
 			if _, e := t.CreateBucketIfNotExists([]byte(n)); e != nil {
 				return e
 			}
 		}
 		cfg := bucket(t, "settings")
+		if e := cfg.Put([]byte("format"), []byte(commitmentAlgorithm)); e != nil {
+			return e
+		}
 		if cfg.Get([]byte("ip-key")) == nil {
 			k := make([]byte, 32)
 			if _, e := rand.Read(k); e != nil {
@@ -138,52 +142,47 @@ func counter(t *bolt.Tx, k string) uint64 { return num(bucket(t, "stats").Get([]
 func add(t *bolt.Tx, k string, n int) error {
 	return bucket(t, "stats").Put([]byte(k), u64(counter(t, k)+uint64(n)))
 }
-func matches(t *bolt.Tx, table string, h []byte, fn func(Manifest) bool) error {
+func matches(t *bolt.Tx, h []byte, fn func(MerkleBatch, int) bool) error {
 	prefix := index(h, 0)[:len(h)+1]
-	cur := bucket(t, table).Cursor()
-	for k, _ := cur.Seek(prefix); bytes.HasPrefix(k, prefix); k, _ = cur.Next() {
-		var m Manifest
-		if e := getJSON(bucket(t, "meta"), u64(^num(k[len(prefix):])), &m); e != nil {
+	cur := bucket(t, "documents").Cursor()
+	for k, v := cur.Seek(prefix); bytes.HasPrefix(k, prefix); k, v = cur.Next() {
+		var m MerkleBatch
+		if e := getJSON(bucket(t, "batches"), u64(^num(k[len(prefix):])), &m); e != nil {
 			return e
 		}
-		if !fn(m) {
+		if len(v) != 8 {
+			return errors.New("invalid document index")
+		}
+		if !fn(m, int(num(v))) {
 			break
 		}
 	}
 	return nil
 }
-func statusIn(t *bolt.Tx, h []byte, kind string) (Status, error) {
+
+func statusIn(t *bolt.Tx, h []byte) (Status, error) {
 	x := external(h)
-	s := Status{Hash: x, State: "unknown", StatusURL: "/" + x + "/status", ManifestURL: "/" + x + "/manifest", Manifests: []Manifest{}}
-	if kind != "document" && len(h) == 64 {
-		if e := matches(t, "digest", h, func(m Manifest) bool { s.Manifests = append(s.Manifests, m); return true }); e != nil {
-			return s, e
-		}
+	s := Status{Hash: x, State: "unknown", StatusURL: "/" + x + "/status", ProofURL: "/" + x + "/proof", Batches: []MerkleBatch{}}
+	if e := matches(t, h, func(m MerkleBatch, _ int) bool { s.Batches = append(s.Batches, m); return true }); e != nil {
+		return s, e
 	}
-	if kind == "document" || len(s.Manifests) == 0 && kind != "manifest" {
-		if e := matches(t, "doc", h, func(m Manifest) bool { s.Manifests = append(s.Manifests, m); return true }); e != nil {
-			return s, e
-		}
-		if ts := bucket(t, "pending").Get(h); ts != nil {
-			at := time.Unix(0, int64(num(ts))).UTC()
-			next := nextBatch(at)
-			s.Submitted = &at
-			s.Next = &next
-			s.State = "pending"
-		}
-	}
-	if s.State == "unknown" {
-		if len(s.Manifests) == 0 {
-			return s, errMissing
-		}
-		s.State = s.Manifests[0].Status
+	if ts := bucket(t, "pending").Get(h); ts != nil {
+		at := time.Unix(0, int64(num(ts))).UTC()
+		next := nextBatch(at)
+		s.Submitted, s.Next, s.State = &at, &next, "pending"
+	} else if len(s.Batches) != 0 {
+		s.State = s.Batches[0].Status
+	} else {
+		return s, errMissing
 	}
 	return s, nil
 }
-func (s *Store) Status(h []byte, kind string) (st Status, err error) {
-	err = s.db.View(func(t *bolt.Tx) error { var e error; st, e = statusIn(t, h, kind); return e })
+
+func (s *Store) Status(h []byte) (st Status, err error) {
+	err = s.db.View(func(t *bolt.Tx) error { var e error; st, e = statusIn(t, h); return e })
 	return
 }
+
 func expireRates(t *bolt.Tx, now time.Time) error {
 	cutoff := uint64(now.UTC().Truncate(time.Minute).Unix())
 	for _, table := range []string{"rates", "requests"} {
@@ -252,11 +251,11 @@ func (s *Store) Submit(h []byte, ip string, now time.Time) (st Status, accepted 
 		}
 		now = now.UTC()
 		var e error
-		st, e = statusIn(t, h, "document")
+		st, e = statusIn(t, h)
 		if e != nil && !errors.Is(e, errMissing) {
 			return e
 		}
-		if st.State == "pending" || len(st.Manifests) > 0 && now.Before(st.Manifests[0].Created.Add(48*time.Hour)) {
+		if st.State == "pending" || len(st.Batches) > 0 && now.Before(st.Batches[0].Created.Add(48*time.Hour)) {
 			return nil
 		}
 		if counter(t, "pending") >= uint64(s.c.Queue) || t.Size() >= s.c.MaxDB {
@@ -326,26 +325,32 @@ func (s *Store) batchOne(now time.Time) (more bool, err error) {
 		if len(hs) == 0 {
 			return nil
 		}
-		data := canonical(hs)
-		d := sha512.Sum512(data)
-		id, e := bucket(t, "meta").NextSequence()
+		leaves, nodes, e := buildTree(hs)
 		if e != nil {
 			return e
 		}
-		digest := external(d[:])
+		id, e := bucket(t, "batches").NextSequence()
+		if e != nil {
+			return e
+		}
+		key := u64(id)
 		start := time.Unix(int64(window), 0).UTC()
-		m := Manifest{WindowStart: start, WindowEnd: start.Add(time.Minute), ID: id, Digest: digest, Algorithm: "sha512", Status: "batched", ChainID: s.c.ChainID, Network: s.c.Network, Contract: s.c.Contract, Entries: len(hs), Size: len(data), Created: now.UTC(), URL: "/" + digest + "/manifest"}
+		m := MerkleBatch{WindowStart: start, WindowEnd: start.Add(time.Minute), ID: id, MerkleRoot: external(nodes[0][:]), Status: "batched", ChainID: s.c.ChainID, Network: s.c.Network, Contract: s.c.Contract, LeafCount: len(leaves), Created: now.UTC()}
+		if e = storeTree(t, id, leaves, nodes); e != nil {
+			return e
+		}
 		for i, h := range hs {
-			for _, op := range []error{bucket(t, "fifo").Delete(keys[i]), bucket(t, "pending").Delete(h), bucket(t, "doc").Put(index(h, id), []byte{})} {
-				if op != nil {
-					return op
-				}
+			if e = bucket(t, "fifo").Delete(keys[i]); e != nil {
+				return e
+			}
+			if e = bucket(t, "pending").Delete(h); e != nil {
+				return e
 			}
 		}
 		more = true
 		t.OnCommit(s.feed.notify)
 		due := now.UnixNano()
-		for _, op := range []error{bucket(t, "windows").Delete(u64(window)), bucket(t, "settings").Put([]byte("last-window"), u64(window)), bucket(t, "bytes").Put(u64(id), data), putJSON(bucket(t, "meta"), u64(id), m), bucket(t, "digest").Put(index(d[:], id), []byte{}), putJSON(bucket(t, "jobs"), u64(id), Job{Due: due}), bucket(t, "due").Put(pair(uint64(due), id), []byte{}), add(t, "pending", -len(hs)), add(t, "generated", 1), add(t, "manifestBytes", len(data))} {
+		for _, op := range []error{bucket(t, "windows").Delete(u64(window)), bucket(t, "settings").Put([]byte("last-window"), u64(window)), putJSON(bucket(t, "batches"), key, m), putJSON(bucket(t, "jobs"), key, Job{Due: due}), bucket(t, "due").Put(pair(uint64(due), id), []byte{}), add(t, "pending", -len(hs)), add(t, "generated", 1), add(t, "leafCount", len(leaves)), add(t, "inclusionNodes", inclusionNodes(len(leaves)))} {
 			if op != nil {
 				return op
 			}
@@ -371,31 +376,24 @@ func (s *Store) Prune(now time.Time) error {
 		}
 		t.OnCommit(s.feed.notify)
 		id := num(k[8:])
-		var m Manifest
-		if e := getJSON(bucket(t, "meta"), u64(id), &m); e != nil {
+		var m MerkleBatch
+		if e := getJSON(bucket(t, "batches"), u64(id), &m); e != nil {
 			return e
 		}
 		if !m.Finalized {
 			return errors.New("invalid expiry index")
 		}
-		data := bucket(t, "bytes").Get(u64(id))
-		if len(data) == 0 {
-			return errors.New("missing manifest")
+		key := u64(id)
+		leaves := bucket(t, "leaves").Bucket(key)
+		if leaves == nil {
+			return errors.New("missing batch leaves")
 		}
-		for _, line := range bytes.Split(bytes.TrimSuffix(data, []byte("\n")), []byte("\n")) {
-			h, e := parseHash("0x" + string(line))
-			if e != nil {
-				return e
-			}
-			if e = bucket(t, "doc").Delete(index(h, id)); e != nil {
-				return e
-			}
-		}
-		d, e := parseHash(m.Digest)
-		if e != nil {
+		if e := leaves.ForEach(func(h, _ []byte) error {
+			return bucket(t, "documents").Delete(index(h, id))
+		}); e != nil {
 			return e
 		}
-		for _, op := range []error{bucket(t, "digest").Delete(index(d, id)), bucket(t, "meta").Delete(u64(id)), bucket(t, "bytes").Delete(u64(id)), bucket(t, "expiry").Delete(bytes.Clone(k))} {
+		for _, op := range []error{bucket(t, "leaves").DeleteBucket(key), bucket(t, "nodes").DeleteBucket(key), bucket(t, "batches").Delete(key), bucket(t, "expiry").Delete(bytes.Clone(k))} {
 			if op != nil {
 				return op
 			}
@@ -403,46 +401,66 @@ func (s *Store) Prune(now time.Time) error {
 		return nil
 	})
 }
-func (s *Store) ReadManifest(h []byte, kind, specific string) (data []byte, m Manifest, err error) {
+
+func storeTree(t *bolt.Tx, id uint64, leaves [][]byte, nodes []merkleHash) error {
+	key := u64(id)
+	leafKeys, err := bucket(t, "leaves").CreateBucket(key)
+	if err != nil {
+		return err
+	}
+	tree, err := bucket(t, "nodes").CreateBucket(key)
+	if err != nil {
+		return err
+	}
+	for i, h := range leaves {
+		if err = leafKeys.Put(h, nil); err != nil {
+			return err
+		}
+		if err = bucket(t, "documents").Put(index(h, id), u64(uint64(i))); err != nil {
+			return err
+		}
+	}
+	for i := range nodes {
+		if err = tree.Put(u64(uint64(i)), nodes[i][:]); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (s *Store) ReadProof(h []byte, batch uint64) (p Proof, err error) {
 	err = s.db.View(func(t *bolt.Tx) error {
-		digestMatched := false
-		resolve := func(table string, final bool) error {
-			return matches(t, table, h, func(v Manifest) bool {
-				if table == "digest" {
-					digestMatched = true
-				}
-				if specific != "" && v.Digest != specific || final && specific == "" && !v.Finalized {
-					return true
-				}
-				m = v
-				data = bytes.Clone(bucket(t, "bytes").Get(u64(m.ID)))
+		var chosen MerkleBatch
+		var index int
+		if err := matches(t, h, func(m MerkleBatch, i int) bool {
+			if (batch == 0 || batch == m.ID) && (m.Status == "safe" || m.Finalized) {
+				chosen, index = m, i
 				return false
-			})
-		}
-		if kind != "document" && len(h) == 64 {
-			if e := resolve("digest", false); e != nil {
-				return e
 			}
-			if digestMatched {
-				if m.ID == 0 {
-					return errMissing
-				}
-				return nil
-			}
+			return true
+		}); err != nil {
+			return err
 		}
-		if kind != "manifest" {
-			if e := resolve("doc", true); e != nil {
-				return e
-			}
-		}
-		if m.ID == 0 {
+		if chosen.ID == 0 {
 			return errMissing
 		}
+		tree := bucket(t, "nodes").Bucket(u64(chosen.ID))
+		if tree == nil {
+			return errors.New("missing Merkle tree")
+		}
+		path, err := makePath(index, chosen.LeafCount, func(offset int) []byte {
+			return tree.Get(u64(uint64(offset)))
+		})
+		if err != nil {
+			return err
+		}
+		p = Proof{Version: 1, CommitmentAlgorithm: commitmentAlgorithm, DocumentHash: external(h), HashAlgorithm: hashAlgorithm(len(h)), MerkleRoot: chosen.MerkleRoot, LeafIndex: &index, LeafCount: chosen.LeafCount, MerkleProof: path, Transaction: chosen.Transaction, Contract: chosen.Contract, Chain: chosen.Network, ChainID: chosen.ChainID, BlockNumber: &chosen.BlockNumber, BlockHash: chosen.BlockHash, LogIndex: chosen.LogIndex, Timestamp: chosen.Timestamp}
 		return nil
 	})
 	return
 }
-func (s *Store) Page(before uint64, limit int) (ms []Manifest, err error) {
+
+func (s *Store) Page(before uint64, limit int) (ms []MerkleBatch, err error) {
 	err = s.db.View(func(t *bolt.Tx) error {
 		ms, err = pageRecords(t, before, limit)
 		return err
@@ -450,9 +468,9 @@ func (s *Store) Page(before uint64, limit int) (ms []Manifest, err error) {
 	return
 }
 
-func pageRecords(t *bolt.Tx, before uint64, limit int) ([]Manifest, error) {
-	ms := []Manifest{}
-	c := bucket(t, "meta").Cursor()
+func pageRecords(t *bolt.Tx, before uint64, limit int) ([]MerkleBatch, error) {
+	ms := []MerkleBatch{}
+	c := bucket(t, "batches").Cursor()
 	k, v := c.Last()
 	if before != 0 {
 		k, _ = c.Seek(u64(before))
@@ -463,7 +481,7 @@ func pageRecords(t *bolt.Tx, before uint64, limit int) ([]Manifest, error) {
 		}
 	}
 	for ; k != nil && len(ms) < limit; k, v = c.Prev() {
-		var m Manifest
+		var m MerkleBatch
 		if e := json.Unmarshal(v, &m); e != nil {
 			return nil, e
 		}
@@ -482,9 +500,11 @@ func (s *Store) Stats(now time.Time) (map[string]any, error) {
 		for _, k := range []string{"accepted", "generated", "anchored", "finalized", "pending"} {
 			v[k] = counter(t, k)
 		}
-		v["averageManifestBytes"] = 0.
-		if n := counter(t, "generated"); n > 0 {
-			v["averageManifestBytes"] = float64(counter(t, "manifestBytes")) / float64(n)
+		v["averageLeavesPerBatch"] = 0.
+		v["averageProofBytes"] = 0.
+		if leaves := counter(t, "leafCount"); leaves > 0 {
+			v["averageLeavesPerBatch"] = float64(leaves) / float64(counter(t, "generated"))
+			v["averageProofBytes"] = 64 * float64(counter(t, "inclusionNodes")) / float64(leaves)
 		}
 		deployment, err := storedDeployment(t)
 		if err != nil {

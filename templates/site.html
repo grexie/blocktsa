@@ -9,9 +9,9 @@
       content="{{.Description}}"
     />
     <link rel="icon" href="/mark.svg" />
-    <link rel="stylesheet" href="/style.css?v=sponsor-1" />
+    <link rel="stylesheet" href="/style.css?v=merkle-1" />
     <script defer src="/theme.js"></script>
-    {{if .Stream}}<script defer src="/live.js?v=ssr-1"></script>{{else if .App}}<script defer src="/app.js?v=proof-1"></script>{{end}}
+    {{if .Stream}}<script defer src="/live.js?v=merkle-1"></script>{{else if .App}}<script defer src="/app.js?v=merkle-1"></script>{{end}}
     <title>{{.Title}}</title>
   </head>
   <body>
@@ -62,9 +62,9 @@
           <a href="/sponsor">Support BlockTSA</a>
         </section>
       {{else if .Sponsor}}{{template "sponsor"}}
-      {{else if .Explorer}}<h1 class="page">Manifest explorer.</h1><p class="intro">{{.Description}}</p>
+      {{else if .Explorer}}<h1 class="page">Merkle batch explorer.</h1><p class="intro">{{.Description}}</p>
         {{template "connection" .}}{{template "explorer-values" .Explorer}}
-        <p class="note">Anyone can archive public manifests indefinitely. Predictable documents can be guessed from unsalted hashes.</p>
+        <p class="note">The explorer shows batch commitments. Individual inclusion proofs are available by document hash.</p>
       {{end}}
       {{if .Docs}}{{if .Page}}
       <div class="guide-layout">

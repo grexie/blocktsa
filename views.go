@@ -62,7 +62,7 @@ func metricText(v any) string {
 }
 
 type explorerView struct {
-	Records        []Manifest
+	Records        []MerkleBatch
 	Previous, Next string
 }
 
@@ -81,8 +81,8 @@ func (s *Store) viewData(v liveView) (pageData, error) {
 		}
 		stats := statisticsView{Network: s.c.Network, ChainID: s.c.ChainID, Costs: values["recentCosts"].([]receiptCost)}
 		for _, field := range [][2]string{
-			{"accepted", "Accepted submissions"}, {"generated", "Generated manifests"}, {"anchored", "Anchored manifests"},
-			{"finalized", "Finalized manifests"}, {"pending", "Pending submissions"}, {"averageManifestBytes", "Average manifest bytes"},
+			{"accepted", "Accepted submissions"}, {"generated", "Generated Merkle batches"}, {"anchored", "Anchored batches"},
+			{"finalized", "Finalized batches"}, {"pending", "Pending submissions"}, {"averageLeavesPerBatch", "Average leaves per batch"}, {"averageProofBytes", "Average proof path (bytes)"},
 			{"databaseBytes", "Database bytes"}, {"uptimeSeconds", "Uptime (seconds)"}, {"nextBatchAt", "Next batch (UTC)"},
 			{"dailyEth", "Daily spend (ETH)"}, {"monthlyEth", "Monthly spend (ETH)"}, {"annualEth", "Annual spend (ETH)"},
 		} {
@@ -103,7 +103,7 @@ func (s *Store) viewData(v liveView) (pageData, error) {
 		page.Records = rows
 		if v.before != 0 {
 			page.Previous = explorerURL(0)
-			c := bucket(t, "meta").Cursor()
+			c := bucket(t, "batches").Cursor()
 			k, _ := c.Seek(u64(v.before))
 			for n := 0; k != nil && n < v.limit; n++ {
 				k, _ = c.Next()
@@ -114,7 +114,7 @@ func (s *Store) viewData(v liveView) (pageData, error) {
 		}
 		return nil
 	})
-	return pageData{Title: "Manifest explorer · BlockTSA", Description: "Browse retained manifests and their blockchain commitments.", Stream: fmt.Sprintf("/manifests/events?format=html&limit=%d&before=%d", v.limit, v.before), Explorer: &page}, err
+	return pageData{Title: "Merkle batch explorer · BlockTSA", Description: "Browse retained Merkle batches and their blockchain commitments.", Stream: fmt.Sprintf("/batches/events?format=html&limit=%d&before=%d", v.limit, v.before), Explorer: &page}, err
 }
 
 func (s *Store) serveView(w http.ResponseWriter, v liveView) {
